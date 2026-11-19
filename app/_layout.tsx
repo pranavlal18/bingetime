@@ -14,7 +14,8 @@ import {
 } from '@expo-google-fonts/inter'
 import { useAuth, AuthProvider } from '@/contexts/AuthContext'
 import { ThemeProvider, useTheme } from '@/contexts/ThemeContext'
-import { useAppStore } from '@/stores/appStore'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
+import AppWallpaper from '@/components/AppWallpaper'
 import * as SystemUI from 'expo-system-ui'
 import { useSegments, useRouter } from 'expo-router'
 import { useNotificationScheduler } from '@/hooks/useNotificationScheduler'
@@ -43,6 +44,7 @@ function InnerLayout() {
   const { themeKey, colors } = useTheme()
   const isLightTheme = themeKey === 'luminescent'
   const onboardingPending = useAppStore((s) => s.onboardingPending)
+  const wallpaperActive = useAppStore(selectWallpaperActive)
 
   // Paint the native window background with the theme color so OS-level surfaces
   // never flash white during screen transitions (especially Android back-nav).
@@ -137,6 +139,8 @@ function InnerLayout() {
 
   return (
     <GestureHandlerRootView style={styles.root}>
+      {/* Pinned wallpaper — behind everything, only rendered when the user set one */}
+      <AppWallpaper />
       <PersistQueryClientProvider
         client={queryClient}
         persistOptions={{
@@ -172,7 +176,7 @@ function InnerLayout() {
           screenOptions={{
             headerShown: false,
             // Theme-colored scene container — prevents white flash during slide transitions
-            contentStyle: { backgroundColor: colors.background },
+            contentStyle: { backgroundColor: wallpaperActive ? 'transparent' : colors.background },
           }}
         >
           <Stack.Screen name="(auth)" />
