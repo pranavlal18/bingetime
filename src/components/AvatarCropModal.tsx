@@ -61,19 +61,22 @@ export default memo(function AvatarCropModal({ sourceUri, onDone, onCancel }: Pr
   const renderedW = imgDims ? imgDims.w * baseK : CROP_W
   const renderedH = imgDims ? imgDims.h * baseK : CROP_W
 
-  const maxTx = (s: number) => (renderedW * s - CROP_W) / 2
-  const maxTy = (s: number) => (renderedH * s - CROP_W) / 2
+  // NOTE: worklets below must not call JS helpers — they inline the clamp math;
+  // only numbers + shared values capture safely.
 
   const pinch = Gesture.Pinch()
     .onBegin(() => {
       pinchStart.value = scale.value
     })
     .onUpdate((e) => {
+      'worklet'
       const next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, pinchStart.value * e.scale))
       scale.value = next
       // Re-clamp pan to the new bounds
-      tx.value = Math.min(maxTx(next), Math.max(-maxTx(next), tx.value))
-      ty.value = Math.min(maxTy(next), Math.max(-maxTy(next), ty.value))
+      const halfW = (renderedW * next - CROP_W) / 2
+      const halfH = (renderedH * next - CROP_W) / 2
+      tx.value = Math.min(halfW, Math.max(-halfW, tx.value))
+      ty.value = Math.min(halfH, Math.max(-halfH, ty.value))
     })
 
   const pan = Gesture.Pan()
@@ -81,8 +84,11 @@ export default memo(function AvatarCropModal({ sourceUri, onDone, onCancel }: Pr
       panStart.value = { x: tx.value, y: ty.value }
     })
     .onUpdate((e) => {
-      tx.value = Math.min(maxTx(scale.value), Math.max(-maxTx(scale.value), panStart.value.x + e.translationX))
-      ty.value = Math.min(maxTy(scale.value), Math.max(-maxTy(scale.value), panStart.value.y + e.translationY))
+      'worklet'
+      const halfW = (renderedW * scale.value - CROP_W) / 2
+      const halfH = (renderedH * scale.value - CROP_W) / 2
+      tx.value = Math.min(halfW, Math.max(-halfW, panStart.value.x + e.translationX))
+      ty.value = Math.min(halfH, Math.max(-halfH, panStart.value.y + e.translationY))
     })
 
   const composed = Gesture.Simultaneous(pinch, pan)

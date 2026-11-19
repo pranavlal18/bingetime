@@ -2,18 +2,23 @@
 // Rendered once in the root layout, absolute-fill, behind the Stack.
 // The image never moves on scroll; content scrolls over it. Only main-app
 // routes show it (auth/onboarding self-paint opaque and are untouched).
+//
+// If the persisted file is missing/corrupt (rot, reinstall), one failure
+// clears the store's wallpaper — every root then returns to its opaque
+// theme color instead of rendering transparency over nothing.
 
-import { memo, useState } from 'react'
+import { memo } from 'react'
 import { View, StyleSheet } from 'react-native'
 import { Image } from 'expo-image'
 import { BlurView } from 'expo-blur'
 import { useAppStore } from '@/stores/appStore'
+import { deleteCustomizationFile } from '@/lib/customization'
 
 export default memo(function AppWallpaper() {
   const wallpaper = useAppStore((s) => s.wallpaper)
-  const [loadFailed, setLoadFailed] = useState(false)
+  const removeWallpaper = useAppStore((s) => s.removeWallpaper)
 
-  if (!wallpaper?.enabled || loadFailed) return null
+  if (!wallpaper?.enabled) return null
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
@@ -22,7 +27,12 @@ export default memo(function AppWallpaper() {
         style={StyleSheet.absoluteFill}
         contentFit="cover"
         cachePolicy="disk"
-        onError={() => setLoadFailed(true)}
+        onError={() => {
+          // One strike: drop the stale record AND the rotary file, so every
+          // root falls back to its opaque theme color.
+          void deleteCustomizationFile(wallpaper.uri)
+          removeWallpaper()
+        }}
       />
       {wallpaper.blur > 0 && (
         <BlurView intensity={wallpaper.blur} tint="dark" style={StyleSheet.absoluteFill} />
