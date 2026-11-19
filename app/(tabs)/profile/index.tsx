@@ -569,7 +569,11 @@ export default function ProfileScreen() {
   const sourceMediaType: 'tv' | 'movie' = (isMovieMoreRecent || (!topShow && topMovie)) ? 'movie' : 'tv'
   const sourceTmdbId = activeItem?.tmdb_id ?? null
 
-  const { data: credits } = useTitleCredits(sourceTmdbId, sourceMediaType)
+  // With a custom pfp set, the cast-derivation fetch is skipped entirely —
+  // no point hitting TMDb for an avatar we never show.
+  const { data: credits } = useTitleCredits(sourceTmdbId, sourceMediaType, {
+    enabled: !customAvatarUri,
+  })
   const { data: favoriteMovies } = useFavoriteMovies()
 
   // Derived sections — all shows in library and watched movies

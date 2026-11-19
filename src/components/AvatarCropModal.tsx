@@ -17,7 +17,7 @@ import {
 import { Image } from 'expo-image'
 import { Ionicons } from '@expo/vector-icons'
 import * as ImageManipulator from 'expo-image-manipulator'
-import { Gesture, GestureDetector } from 'react-native-gesture-handler'
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -132,7 +132,10 @@ export default memo(function AvatarCropModal({ sourceUri, onDone, onCancel }: Pr
 
   return (
     <Modal visible animationType="fade" onRequestClose={saving ? undefined : onCancel} transparent>
-      <View style={styles.backdrop}>
+      {/* RN Modal contents live outside the root GestureHandlerRootView on Android —
+          gesture-handler docs require a nested root or pinch/pan never fire */}
+      <GestureHandlerRootView style={styles.gestureRoot}>
+        <View style={styles.backdrop}>
         {/* Header */}
         <View style={styles.header}>
           <Pressable onPress={saving ? undefined : onCancel} hitSlop={12} accessibilityRole="button" accessibilityLabel="Cancel">
@@ -184,7 +187,8 @@ export default memo(function AvatarCropModal({ sourceUri, onDone, onCancel }: Pr
         </View>
 
         <Text style={styles.hint}>Drag and pinch to fit your face in the circle</Text>
-      </View>
+        </View>
+      </GestureHandlerRootView>
     </Modal>
   )
 })
@@ -195,6 +199,9 @@ const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.92)',
+  },
+  gestureRoot: {
+    flex: 1,
   },
   header: {
     flexDirection: 'row',
