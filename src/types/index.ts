@@ -235,6 +235,13 @@ export type ThemeKey =
 /** Legacy theme type kept for backward compat; maps to ThemeKey now */
 export type Theme = ThemeKey
 
+export interface WallpaperSettings {
+  uri: string
+  blur: number // 0–100, expo-blur intensity (default 25)
+  dim: number // 0–1, black overlay opacity (default 0.45)
+  enabled: boolean
+}
+
 export interface AppSettings {
   showsViewMode: ViewMode
   moviesViewMode: ViewMode
@@ -243,6 +250,8 @@ export interface AppSettings {
   hapticsEnabled: boolean
   displayName: string | null
   onboardingPending: boolean
+  customAvatarUri: string | null
+  wallpaper: WallpaperSettings | null
 }
 
 // Query key factories moved to src/lib/queries/keys.ts (single source of truth)

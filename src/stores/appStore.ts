@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { Platform } from 'react-native'
 import { mmkvAsyncStorage, mmkvLocalSync } from '@/lib/mmkv'
-import type { AppSettings, ViewMode, ThemeKey } from '@/types'
+import type { AppSettings, ViewMode, ThemeKey, WallpaperSettings } from '@/types'
 
 interface AppState extends AppSettings {
   setShowsViewMode: (mode: ViewMode) => void
@@ -20,11 +20,16 @@ interface AppState extends AppSettings {
   setHasRunReleaseDateSync: (done: boolean) => void
   onboardingPending: boolean
   setOnboardingPending: (pending: boolean) => void
+  setCustomAvatarUri: (uri: string | null) => void
+  setWallpaper: (wp: WallpaperSettings) => void
+  updateWallpaper: (partial: Partial<WallpaperSettings>) => void
+  removeWallpaper: () => void
 }
 
 export const useAppStore = create<AppState>()(
   persist(
     (set) => ({
+
       // Defaults
       showsViewMode: 'poster-grid',
       moviesViewMode: 'poster-grid',
@@ -35,6 +40,8 @@ export const useAppStore = create<AppState>()(
       statsPeriod: 'week',
       hasRunReleaseDateSync: false,
       onboardingPending: false,
+      customAvatarUri: null,
+      wallpaper: null,
 
       setShowsViewMode: (mode) => set({ showsViewMode: mode }),
       setMoviesViewMode: (mode) => set({ moviesViewMode: mode }),
@@ -45,6 +52,11 @@ export const useAppStore = create<AppState>()(
       setStatsPeriod: (period) => set({ statsPeriod: period }),
       setHasRunReleaseDateSync: (done) => set({ hasRunReleaseDateSync: done }),
       setOnboardingPending: (pending) => set({ onboardingPending: pending }),
+      setCustomAvatarUri: (uri) => set({ customAvatarUri: uri }),
+      setWallpaper: (wp) => set({ wallpaper: wp }),
+      updateWallpaper: (partial) =>
+        set((s) => (s.wallpaper ? { wallpaper: { ...s.wallpaper, ...partial } } : {})),
+      removeWallpaper: () => set({ wallpaper: null }),
     }),
     {
       name: 'bingetime-settings',
@@ -57,3 +69,6 @@ export const useAppStore = create<AppState>()(
     }
   )
 )
+
+// Enabled-wallpaper selector — safe to call anywhere, returns false when unset
+export const selectWallpaperActive = (s: AppState) => !!s.wallpaper?.enabled
