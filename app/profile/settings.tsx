@@ -21,6 +21,7 @@ import { Ionicons } from '@expo/vector-icons'
 import * as ImagePicker from 'expo-image-picker'
 import { Image } from 'expo-image'
 import Toast from 'react-native-toast-message'
+import * as Updates from 'expo-updates'
 import SimpleSlider from '@/components/SimpleSlider'
 import AvatarCropModal from '@/components/AvatarCropModal'
 import WallpaperSetupModal from '@/components/WallpaperSetupModal'
@@ -889,7 +890,9 @@ export default function SettingsPage() {
         {/* App footer — moved from profile */}
         <View style={styles.footer}>
           <Text style={styles.footerText}>BingeTime</Text>
-          <Text style={styles.footerVersion}>v{Constants.expoConfig?.version ?? '1.0.0'}</Text>
+          <Text style={styles.footerVersion}>
+            v{Constants.expoConfig?.version ?? '1.1.0'} · {Updates.isEmbeddedLaunch ? 'embedded bundle' : `OTA ${(Updates.updateId ?? '').slice(0, 8)}`}
+          </Text>
         </View>
       </ScrollView>
 
