@@ -17,6 +17,8 @@ import { router } from 'expo-router'
 import { hapticLight } from '@/utils/haptics'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
+import * as ImagePicker from 'expo-image-picker'
+import AvatarCropModal from '@/components/AvatarCropModal'
 import { useAuth } from '@/contexts/AuthContext'
 import { getImageUrl } from '@/lib/tmdb'
 import { useShows, useContinueWatching, useTitleCredits } from '@/lib/queries/shows'
@@ -535,6 +537,10 @@ const StatsPreviewCards = memo(function StatsPreviewCards({
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets()
   const displayName = useAppStore((s) => s.displayName)
+  const customAvatarUri = useAppStore((s) => s.customAvatarUri)
+  const setCustomAvatarUri = useAppStore((s) => s.setCustomAvatarUri)
+  const [avatarSource, setAvatarSource] = useState<string | null>(null)
+  const [customFailed, setCustomFailed] = useState(false)
 
   const { colors } = useTheme()
   const wallpaperActive = useAppStore(selectWallpaperActive)
@@ -581,14 +587,27 @@ export default function ProfileScreen() {
     return movies.filter((m) => m.watched)
   }, [movies])
 
-  // Avatar = a RANDOM cast member's headshot (not the lead, not the poster)
-// Avatar = the lead actor's headshot (not the poster, not the lead)
+  // Avatar rendering order: custom pfp (user-set) → cast headshot → initials.
+  // The custom path is render-only: it never touches the cast-derivation code.
   const pfpCast = useMemo(() => {
     const cast = credits?.cast ?? []
     // Find the first cast member with a profile photo (lead actor)
     const lead = cast.find((c) => c.profile_path)
     return lead ? [lead.profile_path as string] : []
   }, [credits])
+
+  // Launch the gallery picker for a custom pfp (crop happens in AvatarCropModal)
+  const handleChangeAvatar = useCallback(async () => {
+    hapticLight()
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: false,
+      quality: 0.8,
+    })
+    if (result.canceled) return
+    const uri = result.assets?.[0]?.uri
+    if (uri) setAvatarSource(uri)
+  }, [])
 
   const isLoading_ = statsLoading || showsLoading || moviesLoading || authLoading
 
@@ -810,9 +829,22 @@ export default function ProfileScreen() {
           >
             <Ionicons name="settings-outline" size={24} color={colors.onSurface} />
           </Pressable>
-          <View style={styles.avatarRing}>
+          <Pressable
+            style={styles.avatarRing}
+            onPress={handleChangeAvatar}
+            accessibilityRole="button"
+            accessibilityLabel="Change profile picture"
+          >
             <View style={styles.avatarContainer}>
-              {pfpCast.length > 0 ? (
+              {customAvatarUri && !customFailed ? (
+                <Image
+                  source={{ uri: customAvatarUri }}
+                  style={{ width: '100%', height: '100%' }}
+                  contentFit="cover"
+                  cachePolicy="disk"
+                  onError={() => setCustomFailed(true)}
+                />
+              ) : pfpCast.length > 0 ? (
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', width: '100%', height: '100%' }}>
                   {pfpCast.map((p, i) => (
                     <Image
@@ -836,7 +868,24 @@ export default function ProfileScreen() {
                 </Text>
               )}
             </View>
-          </View>
+            {/* Pencil badge — tap affordance for the custom pfp */}
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                bottom: 2,
+                right: 2,
+                width: 30,
+                height: 30,
+                borderRadius: 15,
+                backgroundColor: colors.primary,
+                justifyContent: 'center',
+                alignItems: 'center',
+              }}
+            >
+              <Ionicons name="pencil" size={14} color="#15121b" />
+            </View>
+          </Pressable>
           <Text style={styles.userName}>
             {displayName || user?.email?.split('@')[0] || 'Alex Thorne'}
           </Text>
@@ -993,6 +1042,17 @@ export default function ProfileScreen() {
           </View>
         )}
       </ScrollView>
+      {avatarSource && (
+        <AvatarCropModal
+          sourceUri={avatarSource}
+          onCancel={() => setAvatarSource(null)}
+          onDone={(uri) => {
+            setCustomAvatarUri(uri)
+            setCustomFailed(false)
+            setAvatarSource(null)
+          }}
+        />
+      )}
     </View>
   )
 }
