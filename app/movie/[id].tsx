@@ -1,5 +1,6 @@
 // ─── Movie Detail — Stitch-aligned ───
 
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import { useCallback, useRef, useMemo } from 'react'
 import {
   View,
@@ -38,12 +39,13 @@ export default function MovieDetailScreen() {
   const insets = useSafeAreaInsets()
   const scrollY = useRef(new Animated.Value(0)).current
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
 
 
   const styles = useMemo(() => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.surface,
+    backgroundColor: wallpaperActive ? 'transparent' : colors.surface,
   },
   centered: {
     justifyContent: 'center',
@@ -277,7 +279,7 @@ export default function MovieDetailScreen() {
     lineHeight: typography.labelSm.lineHeight,
     color: colors.onSecondaryContainer,
   },
-}), [colors])
+}), [colors, wallpaperActive])
 
   // Detect if the id param is a TMDb ID (numeric) vs a UUID
   const isTmdbIdParam = /^\d+$/.test(id)

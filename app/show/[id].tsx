@@ -1,5 +1,6 @@
 // ─── Show Detail Screen — All-in-one: hero + synopsis + season tabs + episode list ───
 
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import { useCallback, useState, useRef, useMemo, useEffect } from 'react'
 import {
   View,
@@ -45,6 +46,7 @@ export default function ShowDetailScreen() {
   const insets = useSafeAreaInsets()
   const scrollRef = useRef<ScrollView>(null)
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
 
   const styles = useMemo(
     () =>
@@ -74,7 +76,7 @@ export default function ShowDetailScreen() {
         },
         container: {
           flex: 1,
-          backgroundColor: colors.surface,
+          backgroundColor: wallpaperActive ? 'transparent' : colors.surface,
         },
         centered: {
           justifyContent: 'center',
@@ -574,7 +576,7 @@ export default function ShowDetailScreen() {
           borderColor: 'rgba(208,188,255,0.3)',
         },
       }),
-    [colors],
+    [colors, wallpaperActive],
   )
 
   // Detect if the id param is a TMDb ID (numeric) vs a UUID

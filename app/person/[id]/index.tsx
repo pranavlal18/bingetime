@@ -1,5 +1,6 @@
 // ─── Artist Page — matches screenshot: plain bio, 5-up Known For, no count pill ───
 
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { View, Text, ScrollView, Pressable, StyleSheet, ActivityIndicator, Alert } from 'react-native'
 import { useLocalSearchParams, router, Stack } from 'expo-router'
@@ -40,6 +41,7 @@ export default function PersonDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const insets = useSafeAreaInsets()
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const [bioExpanded, setBioExpanded] = useState(false)
 
   const personId = useMemo(() => {
@@ -130,7 +132,7 @@ export default function PersonDetailScreen() {
       StyleSheet.create({
         container: {
           flex: 1,
-          backgroundColor: colors.surface,
+          backgroundColor: wallpaperActive ? 'transparent' : colors.surface,
         },
         centered: {
           flex: 1,
@@ -309,7 +311,7 @@ export default function PersonDetailScreen() {
           paddingHorizontal: spacing.marginMobile,
         },
       }),
-    [colors, insets.top]
+    [colors, wallpaperActive, insets.top]
   )
 
   if (isLoading) {

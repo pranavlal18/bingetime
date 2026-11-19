@@ -16,7 +16,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { router, Stack } from 'expo-router'
 import { hapticLight } from '@/utils/haptics'
 import { useShows } from '@/lib/queries/shows'
-import { useAppStore } from '@/stores/appStore'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import { typography, spacing, borderRadius } from '@/theme'
 import { useTheme } from '@/contexts/ThemeContext'
 import ShowCard from '@/components/shows/ShowCard'
@@ -63,6 +63,7 @@ interface FilterChipProps {
 export default function AllShowsScreen() {
   const insets = useSafeAreaInsets()
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const viewMode = useAppStore((s) => s.showsViewMode)
   const setViewMode = useAppStore((s) => s.setShowsViewMode)
 
@@ -87,7 +88,7 @@ export default function AllShowsScreen() {
   const styles = useMemo(() => StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: colors.surface,
+      backgroundColor: wallpaperActive ? 'transparent' : colors.surface,
     },
     centered: {
       justifyContent: 'center',
@@ -196,7 +197,7 @@ export default function AllShowsScreen() {
       textAlign: 'center',
       lineHeight: 20,
     },
-  }), [colors])
+  }), [colors, wallpaperActive])
 
   // ── Derive counts per filter ──
 

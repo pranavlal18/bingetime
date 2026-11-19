@@ -1,5 +1,6 @@
 // ─── All Credits — dense 5-col grid (matches desired screenshot) ───
 
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { View, Text, Pressable, StyleSheet, ActivityIndicator, TextInput } from 'react-native'
 import { FlashList } from '@shopify/flash-list'
@@ -54,6 +55,7 @@ export default function PersonCreditsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const insets = useSafeAreaInsets()
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const [containerW, setContainerW] = useState(0)
 
   const cellWidth = useMemo(() => {
@@ -92,7 +94,7 @@ export default function PersonCreditsScreen() {
       StyleSheet.create({
         container: {
           flex: 1,
-          backgroundColor: colors.surface,
+          backgroundColor: wallpaperActive ? 'transparent' : colors.surface,
         },
         centered: {
           flex: 1,
@@ -241,7 +243,7 @@ export default function PersonCreditsScreen() {
           paddingHorizontal: 24,
         },
       }),
-    [colors]
+    [colors, wallpaperActive]
   )
 
   const credits = useMemo(() => {

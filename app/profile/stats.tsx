@@ -13,7 +13,7 @@ import { router } from 'expo-router'
 import { hapticLight } from '@/utils/haptics'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTheme } from '@/contexts/ThemeContext'
-import { useAppStore } from '@/stores/appStore'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import {
   useTabCounts,
   useWeeklyWatch,
@@ -52,6 +52,7 @@ function formatNumber(n: number): string {
 export default function StatsScreen() {
   const insets = useSafeAreaInsets()
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const [tab, setTab] = useState<TabKind>('shows')
 
   // ── All data queries ──
@@ -163,7 +164,7 @@ export default function StatsScreen() {
   if (isLoading) return <StatsPageSkeleton />
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
+    <View style={{ flex: 1, backgroundColor: wallpaperActive ? 'transparent' : colors.background }}>
       {/* ── Header ── */}
       <View
         style={{

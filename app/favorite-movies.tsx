@@ -1,5 +1,6 @@
 // ─── Favorite Movies — full list from Profile with sort chips ───
 
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import { memo, useCallback, useMemo, useState } from 'react'
 import {
   View,
@@ -308,6 +309,7 @@ const ListItem = memo(function ListItem({
 
 export default function FavoriteMoviesScreen() {
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const insets = useSafeAreaInsets()
   const { data: movies, isLoading, isRefetching, refetch } = useFavoriteMovies()
   const [sortMode, setSortMode] = useState<SortMode>('recent')
@@ -316,7 +318,7 @@ export default function FavoriteMoviesScreen() {
   const styles = useMemo(() => StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: colors.surface,
+      backgroundColor: wallpaperActive ? 'transparent' : colors.surface,
     },
     centered: {
       justifyContent: 'center',
@@ -386,7 +388,7 @@ export default function FavoriteMoviesScreen() {
       textAlign: 'center',
       lineHeight: 20,
     },
-  }), [colors])
+  }), [colors, wallpaperActive])
 
   // ── Sort ──
 

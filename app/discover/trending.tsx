@@ -1,5 +1,6 @@
 // ─── Trending Now — Full-screen grid of all trending content ───
 
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import { useCallback, useState, useRef, useMemo, memo } from 'react'
 import {
   View,
@@ -173,6 +174,7 @@ const GridCard = memo(function GridCard({ item, onAdd, onRemove, isAdding, isRem
 
 export default function TrendingScreen() {
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const insets = useSafeAreaInsets()
   const [filter, setFilter] = useState<MediaFilter>('all')
 
@@ -257,7 +259,7 @@ export default function TrendingScreen() {
   const styles = useMemo(() => StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: colors.background,
+      backgroundColor: wallpaperActive ? 'transparent' : colors.background,
     },
     centered: {
       justifyContent: 'center',
@@ -346,7 +348,7 @@ export default function TrendingScreen() {
       color: colors.outline,
       textAlign: 'center',
     },
-  }), [colors])
+  }), [colors, wallpaperActive])
 
   if (isLoading) {
     return (

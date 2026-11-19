@@ -1,5 +1,6 @@
 // ─── Discover Tab — Always-visible search + recent searches + filter chips ───
 
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react'
 import {
   View,
@@ -53,6 +54,7 @@ export default function DiscoverScreen() {
   const inputRef = useRef<TextInput>(null)
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const recents = useSearchStore((s) => s.recents)
   const addRecent = useSearchStore((s) => s.addRecent)
   const removeRecent = useSearchStore((s) => s.removeRecent)
@@ -297,7 +299,7 @@ export default function DiscoverScreen() {
       StyleSheet.create({
         container: {
           flex: 1,
-          backgroundColor: colors.background,
+          backgroundColor: wallpaperActive ? 'transparent' : colors.background,
         },
         centered: {
           justifyContent: 'center',
@@ -354,7 +356,7 @@ export default function DiscoverScreen() {
           lineHeight: 18,
         },
       }),
-    [colors]
+    [colors, wallpaperActive]
   )
 
   return (

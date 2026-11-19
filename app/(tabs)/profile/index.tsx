@@ -16,7 +16,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
 import { hapticLight } from '@/utils/haptics'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useAppStore } from '@/stores/appStore'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import { useAuth } from '@/contexts/AuthContext'
 import { getImageUrl } from '@/lib/tmdb'
 import { useShows, useContinueWatching, useTitleCredits } from '@/lib/queries/shows'
@@ -537,6 +537,7 @@ export default function ProfileScreen() {
   const displayName = useAppStore((s) => s.displayName)
 
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
 
   const { user, loading: authLoading } = useAuth()
 
@@ -597,7 +598,7 @@ export default function ProfileScreen() {
       StyleSheet.create({
         container: {
           flex: 1,
-          backgroundColor: colors.background,
+          backgroundColor: wallpaperActive ? 'transparent' : colors.background,
         },
         centered: {
           justifyContent: 'center',
@@ -720,7 +721,7 @@ export default function ProfileScreen() {
           flex: 1,
         },
       }),
-    [colors]
+    [colors, wallpaperActive]
   )
 
   // ── Loading skeleton ──

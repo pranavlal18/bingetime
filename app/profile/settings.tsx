@@ -21,7 +21,7 @@ import * as Haptics from 'expo-haptics'
 import Constants from 'expo-constants'
 import { useTheme } from '@/contexts/ThemeContext'
 import { useAuth } from '@/contexts/AuthContext'
-import { useAppStore } from '@/stores/appStore'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import type { ThemeKey, ViewMode } from '@/types'
 import {
   requestNotificationPermissions,
@@ -246,6 +246,7 @@ export default function SettingsPage() {
   const router = useRouter()
   const insets = useSafeAreaInsets()
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const { themeKey, setTheme, availableThemes } = useTheme()
   const { user, signOut } = useAuth()
 
@@ -301,7 +302,7 @@ export default function SettingsPage() {
       StyleSheet.create({
         container: {
           flex: 1,
-          backgroundColor: colors.background,
+          backgroundColor: wallpaperActive ? 'transparent' : colors.background,
         },
         header: {
           paddingTop: insets.top + 12,
@@ -446,7 +447,7 @@ export default function SettingsPage() {
           opacity: 0.4,
         },
       }),
-    [colors, insets.top]
+    [colors, wallpaperActive, insets.top]
   )
 
   return (

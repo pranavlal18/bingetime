@@ -1,5 +1,6 @@
 // ─── Favorite Shows — full list from Profile with sort chips ───
 
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import { memo, useCallback, useMemo, useState } from 'react'
 import {
   View,
@@ -326,6 +327,7 @@ const ListItem = memo(function ListItem({
 export default function FavoriteShowsScreen() {
   const insets = useSafeAreaInsets()
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const { data: shows, isLoading, isRefetching, refetch } = useFavorites()
   const [sortMode, setSortMode] = useState<SortMode>('recent')
   const [isGrid, setIsGrid] = useState(true)
@@ -337,7 +339,7 @@ export default function FavoriteShowsScreen() {
       StyleSheet.create({
         container: {
           flex: 1,
-          backgroundColor: colors.surface,
+          backgroundColor: wallpaperActive ? 'transparent' : colors.surface,
         },
         centered: {
           justifyContent: 'center',
@@ -416,7 +418,7 @@ export default function FavoriteShowsScreen() {
           lineHeight: 20,
         },
       }),
-    [colors],
+    [colors, wallpaperActive],
   )
 
   // ── Sort ──

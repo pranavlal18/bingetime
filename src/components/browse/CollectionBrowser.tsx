@@ -2,6 +2,7 @@
 // Header (back + brand logo or title), sort bottom sheet, sticky count bar,
 // and a 2-column poster grid with infinite scroll over TMDb discover.
 
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   View,
@@ -241,6 +242,7 @@ export default function CollectionBrowser({
 }: CollectionBrowserProps) {
   const insets = useSafeAreaInsets()
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const { user } = useAuth()
 
   const [sortBy, setSortBy] = useState<GenreSortBy>('popularity.desc')
@@ -503,7 +505,7 @@ export default function CollectionBrowser({
       StyleSheet.create({
         container: {
           flex: 1,
-          backgroundColor: colors.background,
+          backgroundColor: wallpaperActive ? 'transparent' : colors.background,
         },
         centered: {
           flex: 1,
@@ -609,7 +611,7 @@ export default function CollectionBrowser({
           color: colors.onPrimary,
         },
       }),
-    [colors]
+    [colors, wallpaperActive]
   )
 
   // Type-aware empty copy for the Shows/Movies toggle

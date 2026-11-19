@@ -21,7 +21,7 @@ import type { NextEpisodeInfo } from '@/lib/queries/shows'
 import { getSeasonDetails, getShowBasicDetails } from '@/lib/tmdb'
 import { useWatchedEpisodesHistory } from '@/lib/queries/episodes'
 import { useUpcomingEpisodes } from '@/lib/queries/upcoming'
-import { useAppStore } from '@/stores/appStore'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import { useTheme } from '@/contexts/ThemeContext'
 import { typography, spacing, borderRadius } from '@/theme'
 import ShowCard from '@/components/shows/ShowCard'
@@ -43,6 +43,7 @@ export default function ShowsScreen() {
   const viewMode = useAppStore((s) => s.showsViewMode)
   const setViewMode = useAppStore((s) => s.setShowsViewMode)
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
 
   // Data hooks
   const { data: shows, isLoading: showsLoading, isRefetching, refetch } = useShows()
@@ -493,7 +494,7 @@ export default function ShowsScreen() {
       StyleSheet.create({
         container: {
           flex: 1,
-          backgroundColor: colors.surface,
+          backgroundColor: wallpaperActive ? 'transparent' : colors.surface,
         },
         centered: {
           justifyContent: 'center',
@@ -614,7 +615,7 @@ export default function ShowsScreen() {
           lineHeight: 20,
         },
       }),
-    [colors]
+    [colors, wallpaperActive]
   )
 
   // ── Loading state (initial Supabase query only — fast) ──
