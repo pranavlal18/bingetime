@@ -13,10 +13,18 @@ import {
   TextInput,
   ScrollView,
   Alert,
+  Platform,
 } from 'react-native'
 import { useRouter, Stack } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
+import * as ImagePicker from 'expo-image-picker'
+import { Image } from 'expo-image'
+import Toast from 'react-native-toast-message'
+import SimpleSlider from '@/components/SimpleSlider'
+import AvatarCropModal from '@/components/AvatarCropModal'
+import WallpaperSetupModal from '@/components/WallpaperSetupModal'
+import { persistImage, deleteCustomizationFile } from '@/lib/customization'
 import * as Haptics from 'expo-haptics'
 import Constants from 'expo-constants'
 import { useTheme } from '@/contexts/ThemeContext'
@@ -38,12 +46,14 @@ const SettingsRow = memo(function SettingsRow({
   rightLabel,
   showChevron = true,
   onPress,
+  destructive = false,
 }: {
   icon: keyof typeof Ionicons.glyphMap
   label: string
   rightLabel?: string
   showChevron?: boolean
   onPress?: () => void
+  destructive?: boolean
 }) {
   const { colors } = useTheme()
   const [pressed, setPressed] = useState(false)
@@ -67,13 +77,13 @@ const SettingsRow = memo(function SettingsRow({
       onPressOut={() => setPressed(false)}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-        <Ionicons name={icon} size={20} color={colors.secondary} />
+        <Ionicons name={icon} size={20} color={destructive ? '#f2b8b5' : colors.secondary} />
         <Text
           style={{
             fontFamily: 'Inter',
             fontSize: 16,
             fontWeight: '400',
-            color: colors.onSurface,
+            color: destructive ? '#f2b8b5' : colors.onSurface,
           }}
         >
           {label}
@@ -262,6 +272,16 @@ export default function SettingsPage() {
   const moviesViewMode = useAppStore((s) => s.moviesViewMode)
   const setMoviesViewMode = useAppStore((s) => s.setMoviesViewMode)
 
+  // Personalization — device-local customization state
+  const customAvatarUri = useAppStore((s) => s.customAvatarUri)
+  const setCustomAvatarUri = useAppStore((s) => s.setCustomAvatarUri)
+  const wallpaper = useAppStore((s) => s.wallpaper)
+  const setWallpaper = useAppStore((s) => s.setWallpaper)
+  const updateWallpaper = useAppStore((s) => s.updateWallpaper)
+  const removeWallpaper = useAppStore((s) => s.removeWallpaper)
+  const [avatarSource, setAvatarSource] = useState<string | null>(null)
+  const [setupWallpaper, setSetupWallpaper] = useState<string | null>(null)
+
   const [showThemePicker, setShowThemePicker] = useState(false)
   const [editingName, setEditingName] = useState(false)
   const [nameDraft, setNameDraft] = useState('')
@@ -296,6 +316,99 @@ export default function SettingsPage() {
     setEditingName(false)
     hapticLight()
   }, [nameDraft, setDisplayName])
+
+  // ── Personalization handlers ──
+  const pickAvatar = useCallback(async () => {
+    hapticLight()
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: false,
+      quality: 0.8,
+    })
+    if (result.canceled) return
+    const uri = result.assets?.[0]?.uri
+    if (uri) setAvatarSource(uri)
+  }, [])
+
+  const removeAvatar = useCallback(() => {
+    Alert.alert('Remove profile picture', 'Go back to the default avatar?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Remove',
+        style: 'destructive',
+        onPress: async () => {
+          const old = customAvatarUri
+          if (old) await deleteCustomizationFile(old)
+          setCustomAvatarUri(null)
+          Toast.show({ type: 'success', text1: 'Profile picture removed' })
+        },
+      },
+    ])
+  }, [customAvatarUri, setCustomAvatarUri])
+
+  const pickWallpaper = useCallback(async () => {
+    hapticLight()
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: false,
+      quality: 0.8,
+    })
+    if (result.canceled) return
+    const uri = result.assets?.[0]?.uri
+    if (!uri) return
+    // Persist immediately so the picked file survives gallery cache eviction
+    const persisted = await persistImage(uri, 'wallpaper', 1440)
+    setSetupWallpaper(persisted)
+  }, [])
+
+  const handleToggleWallpaper = useCallback(
+    (value: boolean) => {
+      if (!wallpaper) {
+        // No background yet — send them to pick one first
+        pickWallpaper()
+        return
+      }
+      updateWallpaper({ enabled: value })
+      Toast.show({ type: 'info', text1: value ? 'Background on' : 'Background off' })
+    },
+    [wallpaper, updateWallpaper, pickWallpaper]
+  )
+
+  const handleSaveSetup = useCallback(
+    async (blur: number, dim: number) => {
+      const old = wallpaper?.uri
+      if (setupWallpaper && old && old !== setupWallpaper) {
+        await deleteCustomizationFile(old)
+      }
+      if (setupWallpaper) {
+        setWallpaper({ uri: setupWallpaper, blur, dim, enabled: true })
+      }
+      setSetupWallpaper(null)
+      Toast.show({ type: 'success', text1: 'Background set' })
+    },
+    [setupWallpaper, wallpaper?.uri, setWallpaper]
+  )
+
+  const handleCancelSetup = useCallback(async () => {
+    if (setupWallpaper) await deleteCustomizationFile(setupWallpaper)
+    setSetupWallpaper(null)
+  }, [setupWallpaper])
+
+  const handleRemoveWallpaper = useCallback(() => {
+    Alert.alert('Remove background', 'Remove the custom background?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Remove',
+        style: 'destructive',
+        onPress: async () => {
+          const old = wallpaper?.uri
+          if (old) await deleteCustomizationFile(old)
+          removeWallpaper()
+          Toast.show({ type: 'success', text1: 'Background removed' })
+        },
+      },
+    ])
+  }, [wallpaper?.uri, removeWallpaper])
 
   const styles = useMemo(
     () =>
@@ -578,6 +691,148 @@ export default function SettingsPage() {
           />
         </View>
 
+        {/* ── Personalization ── */}
+        {Platform.OS !== 'web' && (
+          <>
+            <Text style={styles.sectionLabel}>Personalization</Text>
+            <View style={styles.card}>
+              {/* Profile picture (custom pfp) */}
+              <Pressable
+                style={[styles.rowBase, { borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)' }]}
+                onPress={pickAvatar}
+                accessibilityRole="button"
+                accessibilityLabel="Change profile picture"
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+                  {customAvatarUri ? (
+                    <Image
+                      source={{ uri: customAvatarUri }}
+                      style={{ width: 44, height: 44, borderRadius: 22 }}
+                      contentFit="cover"
+                      cachePolicy="disk"
+                    />
+                  ) : (
+                    <View
+                      style={{
+                        width: 44,
+                        height: 44,
+                        borderRadius: 22,
+                        backgroundColor: colors.surfaceContainerHighest,
+                        justifyContent: 'center',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <Text style={{ fontFamily: 'Inter', fontSize: 18, fontWeight: '700', color: colors.onSurface }}>
+                        {effectiveName[0]?.toUpperCase() ?? '?'}
+                      </Text>
+                    </View>
+                  )}
+                  <View>
+                    <Text style={styles.rowLabel}>Profile picture</Text>
+                    <Text style={{ fontFamily: 'Inter', fontSize: 12, color: colors.onSurfaceVariant, marginTop: 2 }}>
+                      {customAvatarUri ? 'Custom — tap to change' : 'Default — tap to set'}
+                    </Text>
+                  </View>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={colors.outlineVariant} />
+              </Pressable>
+              {customAvatarUri && (
+                <SettingsRow
+                  icon="trash-outline"
+                  label="Remove photo"
+                  rightLabel=""
+                  showChevron={false}
+                  destructive
+                  onPress={removeAvatar}
+                />
+              )}
+
+              {/* Background image — toggle is the chat-app style switch */}
+              <SettingsToggle
+                icon="images-outline"
+                label="Background image"
+                value={wallpaper?.enabled ?? false}
+                infoText="Pin a photo behind the whole app, like a chat background. Toggle off anytime — the photo stays saved until you remove it."
+                onValueChange={handleToggleWallpaper}
+              />
+              <SettingsRow
+                icon="image-outline"
+                label={wallpaper ? 'Change background' : 'Set background'}
+                rightLabel="Gallery"
+                onPress={pickWallpaper}
+              />
+              {wallpaper && (
+                <>
+                  <View
+                    style={{
+                      paddingHorizontal: 20,
+                      paddingVertical: 12,
+                      borderBottomWidth: 1,
+                      borderBottomColor: 'rgba(255,255,255,0.05)',
+                    }}
+                  >
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        marginBottom: 2,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+                        <Ionicons name="color-filter-outline" size={20} color={colors.secondary} />
+                        <Text style={styles.rowLabel}>Blur</Text>
+                      </View>
+                      <Text style={styles.rowRightLabel}>{Math.round(wallpaper.blur)}</Text>
+                    </View>
+                    <SimpleSlider
+                      value={wallpaper.blur}
+                      onValueChange={(v) => updateWallpaper({ blur: v })}
+                      accessibilityLabel="Background blur"
+                    />
+                  </View>
+                  <View
+                    style={{
+                      paddingHorizontal: 20,
+                      paddingVertical: 12,
+                      borderBottomWidth: 1,
+                      borderBottomColor: 'rgba(255,255,255,0.05)',
+                    }}
+                  >
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        marginBottom: 2,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+                        <Ionicons name="moon-outline" size={20} color={colors.secondary} />
+                        <Text style={styles.rowLabel}>Dim</Text>
+                      </View>
+                      <Text style={styles.rowRightLabel}>{Math.round(wallpaper.dim * 100)}</Text>
+                    </View>
+                    <SimpleSlider
+                      value={Math.round(wallpaper.dim * 100)}
+                      onValueChange={(v) => updateWallpaper({ dim: v / 100 })}
+                      accessibilityLabel="Background dim"
+                    />
+                  </View>
+                  <SettingsRow
+                    icon="trash-outline"
+                    label="Remove background"
+                    rightLabel=""
+                    showChevron={false}
+                    destructive
+                    onPress={handleRemoveWallpaper}
+                  />
+                </>
+              )}
+            </View>
+          </>
+        )}
+
         {/* ── Account ── */}
         <Text style={styles.sectionLabel}>Account</Text>
         <View style={styles.card}>
@@ -637,6 +892,29 @@ export default function SettingsPage() {
           <Text style={styles.footerVersion}>v{Constants.expoConfig?.version ?? '1.0.0'}</Text>
         </View>
       </ScrollView>
+
+      {avatarSource && (
+        <AvatarCropModal
+          sourceUri={avatarSource}
+          onCancel={() => setAvatarSource(null)}
+          onDone={async (uri) => {
+            const old = customAvatarUri
+            if (old) await deleteCustomizationFile(old)
+            setCustomAvatarUri(uri)
+            setAvatarSource(null)
+            Toast.show({ type: 'success', text1: 'Profile picture updated' })
+          }}
+        />
+      )}
+      {setupWallpaper && (
+        <WallpaperSetupModal
+          sourceUri={setupWallpaper}
+          initialBlur={wallpaper?.blur}
+          initialDim={wallpaper?.dim}
+          onCancel={handleCancelSetup}
+          onSave={handleSaveSetup}
+        />
+      )}
     </View>
   )
 }

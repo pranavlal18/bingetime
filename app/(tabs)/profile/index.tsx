@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import * as ImagePicker from 'expo-image-picker'
 import AvatarCropModal from '@/components/AvatarCropModal'
+import { deleteCustomizationFile } from '@/lib/customization'
 import { useAuth } from '@/contexts/AuthContext'
 import { getImageUrl } from '@/lib/tmdb'
 import { useShows, useContinueWatching, useTitleCredits } from '@/lib/queries/shows'
@@ -1046,7 +1047,9 @@ export default function ProfileScreen() {
         <AvatarCropModal
           sourceUri={avatarSource}
           onCancel={() => setAvatarSource(null)}
-          onDone={(uri) => {
+          onDone={async (uri) => {
+            const old = customAvatarUri
+            if (old) await deleteCustomizationFile(old)
             setCustomAvatarUri(uri)
             setCustomFailed(false)
             setAvatarSource(null)
