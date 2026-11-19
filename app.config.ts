@@ -10,7 +10,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'BingeTime',
   slug: 'bingetime',
-  version: '1.0.0',
+  version: '1.1.0',
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'light',
@@ -41,6 +41,13 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       {
         iosDisplayInForeground: true,
         androidMode: 'default',
+      },
+    ],
+    [
+      'expo-image-picker',
+      {
+        photosPermission:
+          'BingeTime needs access to your photos to set your profile picture and background.',
       },
     ],
     ['./plugins/withAndroidAbi', { abi: androidAbi }],
