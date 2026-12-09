@@ -4,14 +4,14 @@
 // installed Reanimated version — this is the plan's fallback path.)
 
 import { memo, useEffect, useState } from 'react'
-import { Text, type TextStyle } from 'react-native'
+import { Text, type StyleProp, type TextStyle } from 'react-native'
 import { MOTION, useReducedMotion } from './motion'
 
 interface CountUpProps {
   value: number
   format: (n: number) => string
   durationMs?: number
-  style?: TextStyle
+  style?: StyleProp<TextStyle>
 }
 
 const CountUp = memo(function CountUp({
