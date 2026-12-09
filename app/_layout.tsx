@@ -324,6 +324,7 @@ export default function RootLayout() {
     Inter_600SemiBold,
     Inter_700Bold,
     Inter_800ExtraBold,
+    Anton: require('../assets/fonts/Anton-Regular.ttf'),
   })
 
   return (

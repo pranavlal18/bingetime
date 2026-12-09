@@ -15,7 +15,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated'
 import { useTheme } from '@/contexts/ThemeContext'
-import { getImageUrl } from '@/lib/tmdb'
+import { getImageUrl, getShowDetails } from '@/lib/tmdb'
 import type { WrappedStats } from '@/lib/queries/wrapped'
 import {
   formatDuration,
@@ -28,6 +28,9 @@ import {
 import CountUp from './CountUp'
 import { MOTION, SPRINGS, useReducedMotion } from './motion'
 import { Canvas, Path, Skia } from '@shopify/react-native-skia'
+import { LinearGradient } from 'expo-linear-gradient'
+import { useQuery } from '@tanstack/react-query'
+import { supabase } from '@/lib/supabase'
 import { hapticMedium } from '@/utils/haptics'
 
 // ── Shared bits ──
@@ -214,6 +217,7 @@ function FanPoster({
   layout: (typeof FAN_LAYOUT)[number]
   index: number
 }) {
+  const { colors } = useTheme()
   const reduced = useReducedMotion()
   const p = useSharedValue(reduced ? 1 : 0)
 
@@ -242,14 +246,19 @@ function FanPoster({
           position: 'absolute',
           left: '50%',
           top: '50%',
-          marginLeft: -43,
-          marginTop: -64,
+          marginLeft: -48,
+          marginTop: -72,
+          shadowColor: colors.onSurface,
+          shadowOpacity: 0.35,
+          shadowRadius: 14,
+          shadowOffset: { width: 0, height: 8 },
+          elevation: 8,
           zIndex: layout.z,
         },
         style,
       ]}
     >
-      <PosterTile path={path} width={86} height={128} radius={10} />
+      <PosterTile path={path} width={96} height={144} radius={10} />
     </Animated.View>
   )
 }
@@ -340,8 +349,11 @@ export const IntroSlide = memo(function IntroSlide({
       <IntroFan posters={posters} />
       <TicketStamp hoursLabel={hoursLabel} />
 
-      <Text style={[styles.introTitle, { color: colors.onSurface, marginTop: 20 }]}>YOUR {stats.year}</Text>
-      <Text style={[styles.introTitle, { color: colors.primary }]}>in binge</Text>
+      <Text style={[styles.introTitle, { color: colors.onSurface, marginTop: 20 }]}>
+        <Text style={{ color: colors.accent }}>YOUR </Text>
+        <Text style={{ color: colors.primary }}>{stats.year}</Text>
+      </Text>
+      <Text style={[styles.introTitle, { color: colors.tertiary }]}>IN BINGE</Text>
 
       <PulseWrap>
         <Pressable
@@ -362,6 +374,15 @@ export const IntroSlide = memo(function IntroSlide({
 })
 
 // ── 02 Time ──
+
+function lerpColor(a: string, b: string, t: number): string {
+  const pa = parseInt(a.slice(1), 16)
+  const pb = parseInt(b.slice(1), 16)
+  const r = Math.round(((pa >> 16) & 255) + (((pb >> 16) & 255) - ((pa >> 16) & 255)) * t)
+  const g = Math.round(((pa >> 8) & 255) + (((pb >> 8) & 255) - ((pa >> 8) & 255)) * t)
+  const bl = Math.round((pa & 255) + ((pb & 255) - (pa & 255)) * t)
+  return `#${((1 << 24) + (r << 16) + (g << 8) + bl).toString(16).slice(1)}`
+}
 
 function DayTick({
   index,
@@ -398,10 +419,10 @@ function DayTick({
           position: 'absolute',
           left: '50%',
           top: '50%',
-          width: 3,
-          height: 14,
-          marginLeft: -1.5,
-          marginTop: -7,
+          width: 4,
+          height: 18,
+          marginLeft: -2,
+          marginTop: -9,
           borderRadius: 2,
           backgroundColor: color,
         },
@@ -417,7 +438,7 @@ function DayRing({ days }: { days: number }) {
   return (
     <View style={styles.dayRing}>
       {Array.from({ length: 24 }, (_, i) => (
-        <DayTick key={i} index={i} color={i < 18 ? colors.primary : colors.tertiary} reduced={reduced} />
+        <DayTick key={i} index={i} color={lerpColor(colors.primary, colors.tertiary, i / 23)} reduced={reduced} />
       ))}
       <View style={styles.dayRingCenter}>
         <Text style={[styles.dayRingNum, { color: colors.onSurface }]}>{days}</Text>
@@ -634,7 +655,13 @@ function BentoTile({ label, value, index }: { label: string; value: string; inde
   }))
 
   return (
-    <Animated.View style={[styles.bentoTile, { backgroundColor: colors.surfaceContainer }, style]}>
+    <Animated.View
+      style={[
+        styles.bentoTile,
+        { backgroundColor: colors.surfaceContainer, borderColor: colors.outlineVariant, borderWidth: 1 },
+        style,
+      ]}
+    >
       <Text style={[styles.bentoValue, { color: colors.onSurface }]}>{value}</Text>
       <Text style={[styles.bentoLabel, { color: colors.onSurfaceVariant }]}>{label}</Text>
     </Animated.View>
@@ -831,9 +858,9 @@ function HeroGlow() {
           position: 'absolute',
           left: 0,
           top: 0,
-          width: 118,
-          height: 177,
-          borderRadius: 16,
+          width: '100%',
+          height: 210,
+          borderRadius: 18,
           backgroundColor: colors.tertiary,
           transform: [{ scale: 1.06 }],
         },
@@ -915,7 +942,26 @@ export const TopSeriesSlide = memo(function TopSeriesSlide({
 }) {
   const { colors } = useTheme()
   const [top, ...rest] = stats.top_shows
+  const topShowId = top?.show_id
+  const { data: backdropPath } = useQuery({
+    queryKey: ['wrapped', 'hero-backdrop', topShowId ?? ''],
+    enabled: !!topShowId,
+    staleTime: 1000 * 60 * 60 * 24,
+    queryFn: async (): Promise<string | null> => {
+      if (!topShowId) return null
+      const { data: showRow } = await supabase
+        .from('shows')
+        .select('tmdb_id')
+        .eq('id', topShowId)
+        .single()
+      const tmdbId = (showRow as { tmdb_id: number | null } | null)?.tmdb_id
+      if (!tmdbId) return null
+      const details = await getShowDetails(tmdbId)
+      return details.backdrop_path ?? null
+    },
+  })
   if (!top) return null
+  const heroUri = getImageUrl(backdropPath ?? top.poster_path, 'w780')
 
   return (
     <View style={styles.rootTop}>
@@ -923,26 +969,39 @@ export const TopSeriesSlide = memo(function TopSeriesSlide({
         <Eyebrow text="Top series" color={colors.primary} />
       </View>
 
-      <View style={styles.heroRow}>
+      <View style={styles.heroWrap}>
         <HeroGlow />
-        <Pressable
-          onPress={() => onOpenShow(top.show_id)}
-          accessibilityRole="button"
-          accessibilityLabel={`Open ${top.name}`}
-        >
-          <PosterTile path={top.poster_path} width={118} height={177} radius={12} />
-        </Pressable>
-        <HeroBadge />
-        <View style={styles.heroText}>
-          <Text style={[styles.heroRank, { color: colors.tertiary }]}>#1</Text>
-          <Text style={[styles.heroName, { color: colors.onSurface }]} numberOfLines={2}>
-            {top.name}
-          </Text>
-          <Text style={[styles.heroHours, { color: colors.primary }]}>
-            {Math.round(top.seconds / 3600).toLocaleString('en-US')} hours
-          </Text>
-          <Text style={[styles.heroEps, { color: colors.onSurfaceVariant }]}>{top.episodes} episodes</Text>
+        <View style={[styles.heroCard, { borderColor: colors.tertiary }]}>
+          <Pressable
+            onPress={() => onOpenShow(top.show_id)}
+            accessibilityRole="button"
+            accessibilityLabel={`Open ${top.name}`}
+            style={{ flex: 1 }}
+          >
+            {heroUri ? (
+              <Image
+                source={{ uri: heroUri }}
+                style={styles.heroImg}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+              />
+            ) : null}
+            <LinearGradient
+              colors={['transparent', colors.background]}
+              style={styles.heroScrim}
+              pointerEvents="none"
+            />
+            <View style={styles.heroTitleWrap}>
+              <Text style={[styles.heroTitle, { color: colors.tertiary }]} numberOfLines={1}>
+                {top.name.toUpperCase()}
+              </Text>
+              <Text style={[styles.heroSub, { color: colors.onSurface }]}>
+                {Math.round(top.seconds / 3600).toLocaleString('en-US')} hours · {top.episodes} episodes
+              </Text>
+            </View>
+          </Pressable>
         </View>
+        <HeroBadge />
       </View>
 
       <View style={styles.rankList}>
@@ -1044,15 +1103,15 @@ function WaveBand({
           styles.waveBand,
           {
             height: height + (selected ? 10 : 0),
-            backgroundColor: `${color}33`,
-            borderColor: `${color}99`,
+            backgroundColor: `${color}66`,
+            borderColor: color,
             opacity: dimmed ? 0.55 : 1,
           },
         ]}
       >
         <Animated.View style={[styles.waveLayer, waveStyle]} pointerEvents="none">
           <Canvas style={{ width: 600, height: 24 }}>
-            <Path path={WAVE_PATH} color={color} opacity={0.45} />
+            <Path path={WAVE_PATH} color={color} opacity={0.75} />
           </Canvas>
         </Animated.View>
         <View style={styles.rankHead}>
@@ -1090,7 +1149,7 @@ export const GenresSlide = memo(function GenresSlide({ stats }: { stats: Wrapped
             key={g.genre}
             genre={g}
             color={accents[i % accents.length]}
-            height={Math.round(48 + (top.pct > 0 ? (g.pct / top.pct) * 44 : 0))}
+            height={Math.round(58 + (top.pct > 0 ? (g.pct / top.pct) * 52 : 0))}
             index={i}
             selected={selected === i}
             dimmed={selected !== null && selected !== i}
@@ -1290,6 +1349,36 @@ function RhythmBar({
   )
 }
 
+function PersonaEmblem() {
+  const { colors } = useTheme()
+  const reduced = useReducedMotion()
+  const p = useSharedValue(reduced ? 1 : 0)
+
+  useEffect(() => {
+    if (reduced) {
+      p.value = 1
+      return
+    }
+    p.value = withDelay(150, withSpring(1, SPRINGS.bouncy))
+  }, [reduced, p])
+
+  const style = useAnimatedStyle(() => ({
+    opacity: p.value,
+    transform: [{ scale: 0.7 + 0.3 * p.value }, { rotate: `${-6 * (1 - p.value)}deg` }],
+  }))
+
+  return (
+    <Animated.View style={[styles.emblemWrap, style]} pointerEvents="none">
+      <LinearGradient colors={[colors.primary, colors.tertiary]} style={styles.emblemRing}>
+        <View style={[styles.emblemInner, { backgroundColor: colors.surfaceContainer }]}>
+          <Ionicons name="flame" size={40} color={colors.tertiary} />
+          <Ionicons name="film" size={18} color={colors.primary} style={{ marginTop: -4 }} />
+        </View>
+      </LinearGradient>
+    </Animated.View>
+  )
+}
+
 // ── 07 Persona ──
 
 export const PersonaSlide = memo(function PersonaSlide({
@@ -1340,6 +1429,7 @@ export const PersonaSlide = memo(function PersonaSlide({
         </Animated.View>
 
         <Text style={[styles.ticketEye, { color: colors.onSurfaceVariant }]}>YOU ARE</Text>
+        <PersonaEmblem />
         <Text style={[styles.ticketTitle, { color: colors.tertiary }]} numberOfLines={2}>
           {persona.title}
         </Text>
@@ -1429,7 +1519,7 @@ function Filmstrip({ posters }: { posters: Array<string | null> }) {
   }, [reduced, p])
 
   const style = useAnimatedStyle(() => ({
-    transform: [{ translateX: -330 * p.value }],
+    transform: [{ translateX: -380 * p.value }],
   }))
 
   return (
@@ -1439,8 +1529,8 @@ function Filmstrip({ posters }: { posters: Array<string | null> }) {
     >
       <Animated.View style={[styles.filmstripRow, style]}>
         {doubled.map((path, i) => (
-          <View key={i} style={{ marginRight: 10 }}>
-            <PosterTile path={path} width={56} height={80} radius={6} />
+          <View key={i} style={{ marginRight: 12 }}>
+            <PosterTile path={path} width={64} height={92} radius={8} />
           </View>
         ))}
       </Animated.View>
@@ -1661,8 +1751,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   introTitle: {
-    fontFamily: 'Inter',
-    fontSize: 40,
+    fontFamily: 'Anton',
+    fontSize: 42,
+    transform: [{ skewX: '-6deg' }],
     fontWeight: '800',
     letterSpacing: -0.5,
     marginTop: 6,
@@ -1697,7 +1788,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   timeBig: {
-    fontFamily: 'Inter',
+    fontFamily: 'Anton',
     fontSize: 92,
     fontWeight: '800',
     letterSpacing: -1,
@@ -1772,7 +1863,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   kindBig: {
-    fontFamily: 'Inter',
+    fontFamily: 'Anton',
     fontSize: 46,
     fontWeight: '800',
     letterSpacing: -0.5,
@@ -1992,7 +2083,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   ticketTitle: {
-    fontFamily: 'Inter',
+    fontFamily: 'Anton',
     fontSize: 30,
     fontWeight: '800',
     marginTop: 8,
@@ -2061,7 +2152,7 @@ const styles = StyleSheet.create({
     marginTop: 16,
   },
   finaleTitle: {
-    fontFamily: 'Inter',
+    fontFamily: 'Anton',
     fontSize: 26,
     fontWeight: '800',
     textAlign: 'center',
@@ -2318,7 +2409,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   dayRingNum: {
-    fontFamily: 'Inter',
+    fontFamily: 'Anton',
     fontSize: 44,
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
@@ -2486,5 +2577,66 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     width: 60,
+  },
+  heroWrap: {
+    position: 'relative',
+    marginTop: 22,
+  },
+  heroCard: {
+    height: 210,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+  },
+  heroImg: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+  },
+  heroScrim: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 120,
+  },
+  heroTitleWrap: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    bottom: 14,
+  },
+  heroTitle: {
+    fontFamily: 'Anton',
+    fontSize: 34,
+    letterSpacing: 0.5,
+  },
+  heroSub: {
+    fontFamily: 'Inter',
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 4,
+    fontVariant: ['tabular-nums'],
+  },
+  emblemWrap: {
+    alignSelf: 'center',
+    marginTop: 12,
+  },
+  emblemRing: {
+    width: 104,
+    height: 104,
+    borderRadius: 52,
+    padding: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emblemInner: {
+    flex: 1,
+    width: '100%',
+    borderRadius: 49,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 })
