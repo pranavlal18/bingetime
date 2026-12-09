@@ -142,9 +142,12 @@ daily AS (
   GROUP BY 1
 ),
 streaks AS (
-  SELECT day - (row_number() OVER (ORDER BY day))::int AS grp, count(*) AS len
-  FROM daily
-  GROUP BY 1
+  SELECT grp, count(*) AS len
+  FROM (
+    SELECT day - (row_number() OVER (ORDER BY day))::int AS grp
+    FROM daily
+  ) islands
+  GROUP BY grp
 )
 SELECT jsonb_build_object(
   'year', p_year,
