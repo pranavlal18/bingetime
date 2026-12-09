@@ -7,14 +7,19 @@ import type { ThemeKey } from '@/types'
 
 // ── Year ──
 
-/** Most recent completed calendar year (Wrapped drops Jan 1 for last year). */
+/**
+ * December drop: during December the wrapped year is the current
+ * (in-progress) year; Jan–Nov it is the last completed year. The same
+ * year stays wrapped through January, when its numbers complete.
+ */
 export function wrappedYearFor(now: Date = new Date()): number {
-  return now.getFullYear() - 1
+  return now.getMonth() === 11 ? now.getFullYear() : now.getFullYear() - 1
 }
 
-/** Promo card is featured throughout January, then becomes an archive link. */
+/** Promo card is featured in December (current-year drop) and January (completed year). */
 export function isWrappedFeatured(now: Date = new Date()): boolean {
-  return now.getMonth() === 0
+  const month = now.getMonth()
+  return month === 11 || month === 0
 }
 
 // ── Formatting ──
