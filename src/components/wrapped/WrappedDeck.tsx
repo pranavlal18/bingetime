@@ -75,7 +75,11 @@ function DeckInner({ stats, prevStats, onClose }: WrappedDeckProps) {
   const [index, setIndex] = useState(0)
   const listRef = useRef<FlatList<SlideKind>>(null)
 
-  const slides = useMemo(() => buildSlides(stats, prevStats), [stats, prevStats])
+  // Freeze the slide list the moment the splash completes: prev-year data
+  // arriving later must never insert/shift slides under the user mid-view.
+  const [frozenSlides, setFrozenSlides] = useState<SlideKind[] | null>(null)
+  const liveSlides = useMemo(() => buildSlides(stats, prevStats), [stats, prevStats])
+  const slides = frozenSlides ?? liveSlides
   const persona = useMemo(() => getPersona(stats), [stats])
 
   const goTo = useCallback(
@@ -91,6 +95,11 @@ function DeckInner({ stats, prevStats, onClose }: WrappedDeckProps) {
   )
 
   const advance = useCallback(() => goTo(index + 1), [goTo, index])
+
+  const handleSplashDone = useCallback(() => {
+    setFrozenSlides(buildSlides(stats, prevStats))
+    setSplashDone(true)
+  }, [stats, prevStats])
 
   const replay = useCallback(() => {
     setIndex(0)
@@ -148,7 +157,7 @@ function DeckInner({ stats, prevStats, onClose }: WrappedDeckProps) {
     return (
       <WrappedSplash
         posterPaths={stats.top_shows.map((s) => s.poster_path)}
-        onDone={() => setSplashDone(true)}
+        onDone={handleSplashDone}
         variant={splashVariantForYear(stats.year)}
       />
     )

@@ -715,6 +715,8 @@ export const MarathonMapSlide = memo(function MarathonMapSlide({ stats }: { stat
   const signals = stats.persona_signals
   const maxSeconds = Math.max(1, ...stats.monthly.map((m) => m.seconds))
   const peak = stats.monthly.find((m) => m.seconds === maxSeconds)
+  const reliable = signals.timestamps_distinct_ratio >= 0.5
+  if (stats.monthly.every((m) => m.seconds === 0)) return null
 
   return (
     <View style={styles.rootCenter}>
@@ -756,7 +758,7 @@ export const MarathonMapSlide = memo(function MarathonMapSlide({ stats }: { stat
           {MONTHS_FULL[peak.month - 1]} was your peak · {formatDuration(peak.seconds).label}
         </Text>
       ) : null}
-      {signals.biggest_day ? (
+      {reliable && signals.biggest_day ? (
         <Text style={[styles.marathonBiggest, { color: colors.onSurfaceVariant }]}>
           Biggest day: {shortDate(signals.biggest_day.date)} ·{' '}
           {formatDuration(signals.biggest_day.seconds).label}
