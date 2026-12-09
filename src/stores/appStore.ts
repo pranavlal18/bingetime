@@ -20,6 +20,8 @@ interface AppState extends AppSettings {
   setHasRunReleaseDateSync: (done: boolean) => void
   onboardingPending: boolean
   setOnboardingPending: (pending: boolean) => void
+  wrappedPromptYear: number | null
+  setWrappedPromptYear: (year: number | null) => void
 }
 
 export const useAppStore = create<AppState>()(
@@ -35,6 +37,7 @@ export const useAppStore = create<AppState>()(
       statsPeriod: 'week',
       hasRunReleaseDateSync: false,
       onboardingPending: false,
+      wrappedPromptYear: null,
 
       setShowsViewMode: (mode) => set({ showsViewMode: mode }),
       setMoviesViewMode: (mode) => set({ moviesViewMode: mode }),
@@ -45,6 +48,7 @@ export const useAppStore = create<AppState>()(
       setStatsPeriod: (period) => set({ statsPeriod: period }),
       setHasRunReleaseDateSync: (done) => set({ hasRunReleaseDateSync: done }),
       setOnboardingPending: (pending) => set({ onboardingPending: pending }),
+      setWrappedPromptYear: (year) => set({ wrappedPromptYear: year }),
     }),
     {
       name: 'bingetime-settings',

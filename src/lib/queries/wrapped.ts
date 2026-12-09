@@ -105,12 +105,12 @@ async function fetchWrappedStats(userId: string, year: number): Promise<WrappedS
   return data as WrappedStats
 }
 
-export function useWrappedStats(year: number) {
+export function useWrappedStats(year: number, enabled: boolean = true) {
   const { user } = useAuth()
   return useQuery({
     queryKey: wrappedKeys.year(user?.id ?? '', year),
     queryFn: () => fetchWrappedStats(user?.id ?? '', year),
     staleTime: 1000 * 60 * 5,
-    enabled: !!user,
+    enabled: !!user && enabled,
   })
 }
