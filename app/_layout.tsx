@@ -324,6 +324,11 @@ export default function RootLayout() {
     Inter_600SemiBold,
     Inter_700Bold,
     Inter_800ExtraBold,
+  })
+  // Anton is decorative (display headings only) — load it non-gating so a
+  // font-load failure can never hold the whole app on the splash view.
+  // Unresolved 'Anton' fontFamily falls back to the system font.
+  useFonts({
     Anton: require('../assets/fonts/Anton-Regular.ttf'),
   })
 
