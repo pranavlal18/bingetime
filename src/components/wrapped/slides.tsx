@@ -19,6 +19,7 @@ import {
   formatDuration,
   formatMinutes,
   getYearOverYear,
+  specialKindForYear,
   type PersonaIcon,
   type YearMetricDelta,
 } from '@/lib/wrapped/logic'
@@ -671,6 +672,105 @@ export const GenresSlide = memo(function GenresSlide({ stats }: { stats: Wrapped
       <Text style={[styles.hint, { color: colors.onSurfaceVariant }]}>Based on hours watched</Text>
     </View>
   )
+})
+
+// ── Year special (rotates yearly, data-gated) ──
+
+export const BookendsSlide = memo(function BookendsSlide({ stats }: { stats: WrappedStats }) {
+  const { colors } = useTheme()
+  const { first_watch: first, last_watch: last } = stats.persona_signals
+  if (!first || !last) return null
+
+  return (
+    <View style={styles.rootCenter}>
+      <Eyebrow text="First & last" color={colors.primary} />
+
+      <View style={[styles.bookendCard, { backgroundColor: colors.surfaceContainer }]}>
+        <Eyebrow text="First watch" color={colors.tertiary} />
+        <Text style={[styles.bookendTitle, { color: colors.onSurface }]} numberOfLines={2}>
+          {first.title}
+        </Text>
+        <Text style={[styles.bookendDate, { color: colors.onSurfaceVariant }]}>
+          {shortDate(first.date)}
+        </Text>
+      </View>
+
+      <Ionicons name="arrow-down" size={22} color={colors.onSurfaceVariant} style={styles.bookendArrow} />
+
+      <View style={[styles.bookendCard, { backgroundColor: colors.surfaceContainer }]}>
+        <Eyebrow text="Last watch" color={colors.primary} />
+        <Text style={[styles.bookendTitle, { color: colors.onSurface }]} numberOfLines={2}>
+          {last.title}
+        </Text>
+        <Text style={[styles.bookendDate, { color: colors.onSurfaceVariant }]}>
+          {shortDate(last.date)}
+        </Text>
+      </View>
+    </View>
+  )
+})
+
+export const MarathonMapSlide = memo(function MarathonMapSlide({ stats }: { stats: WrappedStats }) {
+  const { colors } = useTheme()
+  const signals = stats.persona_signals
+  const maxSeconds = Math.max(1, ...stats.monthly.map((m) => m.seconds))
+  const peak = stats.monthly.find((m) => m.seconds === maxSeconds)
+
+  return (
+    <View style={styles.rootCenter}>
+      <Eyebrow text="Marathon map" color={colors.primary} />
+      <Text style={[styles.marathonTitle, { color: colors.onSurface }]}>
+        Your rhythm, month by month
+      </Text>
+
+      <View style={styles.marathonBars}>
+        {stats.monthly.map((m) => {
+          const isPeak = peak !== undefined && m.month === peak.month && m.seconds === maxSeconds
+          return (
+            <View
+              key={m.month}
+              style={{
+                flex: 1,
+                height: Math.max(4, (m.seconds / maxSeconds) * 120),
+                borderRadius: 3,
+                backgroundColor: isPeak ? colors.tertiary : colors.primary,
+                opacity: m.seconds === 0 ? 0.25 : 1,
+              }}
+            />
+          )
+        })}
+      </View>
+      <View style={styles.marathonLabels}>
+        {stats.monthly.map((m) => (
+          <Text
+            key={m.month}
+            style={[styles.marathonLabel, { color: colors.onSurfaceVariant }]}
+          >
+            {(MONTHS[m.month - 1] ?? '').charAt(0)}
+          </Text>
+        ))}
+      </View>
+
+      {peak && signals.busiest_month ? (
+        <Text style={[styles.marathonPeak, { color: colors.tertiary }]}>
+          {MONTHS_FULL[peak.month - 1]} was your peak · {formatDuration(peak.seconds).label}
+        </Text>
+      ) : null}
+      {signals.biggest_day ? (
+        <Text style={[styles.marathonBiggest, { color: colors.onSurfaceVariant }]}>
+          Biggest day: {shortDate(signals.biggest_day.date)} ·{' '}
+          {formatDuration(signals.biggest_day.seconds).label}
+        </Text>
+      ) : null}
+    </View>
+  )
+})
+
+export const YearSpecialSlide = memo(function YearSpecialSlide({ stats }: { stats: WrappedStats }) {
+  if (specialKindForYear(stats.year) === 'bookends') {
+    return <BookendsSlide stats={stats} />
+  }
+  return <MarathonMapSlide stats={stats} />
 })
 
 // ── 07 Persona ──
@@ -1504,6 +1604,75 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '500',
     marginTop: 26,
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
+  },
+  bookendCard: {
+    width: '100%',
+    maxWidth: 300,
+    borderRadius: 20,
+    padding: 18,
+    marginTop: 24,
+  },
+  bookendTitle: {
+    fontFamily: 'Inter',
+    fontSize: 22,
+    fontWeight: '800',
+    marginTop: 8,
+  },
+  bookendDate: {
+    fontFamily: 'Inter',
+    fontSize: 14,
+    fontWeight: '500',
+    marginTop: 4,
+    fontVariant: ['tabular-nums'],
+  },
+  bookendArrow: {
+    marginVertical: 12,
+  },
+  marathonTitle: {
+    fontFamily: 'Inter',
+    fontSize: 24,
+    fontWeight: '800',
+    marginTop: 10,
+    textAlign: 'center',
+  },
+  marathonBars: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    height: 120,
+    width: '100%',
+    maxWidth: 300,
+    gap: 6,
+    marginTop: 28,
+  },
+  marathonLabels: {
+    flexDirection: 'row',
+    width: '100%',
+    maxWidth: 300,
+    gap: 6,
+    marginTop: 8,
+  },
+  marathonLabel: {
+    flex: 1,
+    fontFamily: 'Inter',
+    fontSize: 10,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  marathonPeak: {
+    fontFamily: 'Inter',
+    fontSize: 14,
+    fontWeight: '700',
+    marginTop: 18,
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
+  },
+  marathonBiggest: {
+    fontFamily: 'Inter',
+    fontSize: 14,
+    fontWeight: '500',
+    marginTop: 8,
     textAlign: 'center',
     fontVariant: ['tabular-nums'],
   },

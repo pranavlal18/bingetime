@@ -36,6 +36,7 @@ import {
   TimeSlide,
   TopSeriesSlide,
   YearOverYearSlide,
+  YearSpecialSlide,
 } from './slides'
 
 interface WrappedDeckProps {
@@ -120,6 +121,8 @@ function DeckInner({ stats, prevStats, onClose }: WrappedDeckProps) {
               }}
             />
           )
+        case 'yearSpecial':
+          return <YearSpecialSlide stats={stats} />
         case 'genres':
           return <GenresSlide stats={stats} />
         case 'persona':
