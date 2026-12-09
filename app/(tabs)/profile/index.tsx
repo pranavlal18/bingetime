@@ -878,7 +878,7 @@ export default function ProfileScreen() {
         )}
 
         {/* ── Wrapped Promo ── */}
-        {wrappedStats && wrappedStats.totals.total_seconds > 0 && isWrappedFeatured() ? (
+        {wrappedStats && wrappedStats.totals.total_seconds > 0 ? (
           <View style={{ paddingHorizontal: 20, marginBottom: 16 }}>
             <WrappedPromoCard
               stats={wrappedStats}
