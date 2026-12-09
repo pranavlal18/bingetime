@@ -4,7 +4,7 @@
 // in-card micro-gestures above the tap zones. Auto-advance drives the
 // segment progress; hold/scrub pause it via shared-value timing.
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   Pressable,
   ScrollView,
@@ -114,6 +114,67 @@ const ProgressSegment = memo(function ProgressSegment({
   )
 })
 
+function SlidePane({
+  slideIndex,
+  isFirst,
+  isLast,
+  width,
+  offsetX,
+  onNavigate,
+  onHoldChange,
+  children,
+}: {
+  slideIndex: number
+  isFirst: boolean
+  isLast: boolean
+  width: number
+  offsetX: SharedValue<number>
+  onNavigate: (fromIndex: number, translationX: number, velocityX: number) => void
+  onHoldChange: (held: boolean) => void
+  children: ReactNode
+}) {
+  const pan = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX([-12, 12])
+        .failOffsetY([-20, 20])
+        .onUpdate((e) => {
+          let off = e.translationX
+          if ((isFirst && off > 0) || (isLast && off < 0)) off *= 0.35
+          offsetX.value = -slideIndex * width + off
+        })
+        .onEnd((e) => {
+          runOnJS(onNavigate)(slideIndex, e.translationX, e.velocityX)
+        }),
+    [slideIndex, isFirst, isLast, width, offsetX, onNavigate],
+  )
+
+  const hold = useMemo(
+    () =>
+      Gesture.LongPress()
+        .minDuration(250)
+        .onStart(() => {
+          runOnJS(onHoldChange)(true)
+        })
+        .onFinalize(() => {
+          runOnJS(onHoldChange)(false)
+        }),
+    [onHoldChange],
+  )
+
+  const nativeScroll = useMemo(() => Gesture.Native(), [])
+  const gesture = useMemo(
+    () => Gesture.Simultaneous(pan, hold, nativeScroll),
+    [pan, hold, nativeScroll],
+  )
+
+  return (
+    <GestureDetector gesture={gesture}>
+      <View style={[styles.pane, { width, left: slideIndex * width }]}>{children}</View>
+    </GestureDetector>
+  )
+}
+
 function DeckInner({ stats, prevStats, onClose }: WrappedDeckProps) {
   const { colors } = useTheme()
   const insets = useSafeAreaInsets()
@@ -205,44 +266,15 @@ function DeckInner({ stats, prevStats, onClose }: WrappedDeckProps) {
     return () => cancelAnimation(progress)
   }, [index, paused, externalPaused, reduced, splashDone, slides, progress])
 
-  const panGesture = useMemo(
-    () =>
-      Gesture.Pan()
-        .activeOffsetX([-12, 12])
-        .failOffsetY([-20, 20])
-        .onUpdate((e) => {
-          const idx = indexRef.current
-          const len = slidesRef.current.length
-          let off = e.translationX
-          if ((idx === 0 && off > 0) || (idx === len - 1 && off < 0)) off *= 0.35
-          offsetX.value = -idx * width + off
-        })
-        .onEnd((e) => {
-          const idx = indexRef.current
-          let target = idx
-          if (e.translationX < -60 || e.velocityX < -500) target = idx + 1
-          else if (e.translationX > 60 || e.velocityX > 500) target = idx - 1
-          runOnJS(goToRef.current)(target)
-        }),
-    [width, offsetX],
-  )
-
-  const holdGesture = useMemo(
-    () =>
-      Gesture.LongPress()
-        .minDuration(250)
-        .onStart(() => {
-          runOnJS(setPaused)(true)
-        })
-        .onFinalize(() => {
-          runOnJS(setPaused)(false)
-        }),
-    [],
-  )
-
-  const deckGesture = useMemo(
-    () => Gesture.Simultaneous(panGesture, holdGesture),
-    [panGesture, holdGesture],
+  const handleNavigate = useCallback(
+    (fromIndex: number, translationX: number, velocityX: number) => {
+      if (fromIndex !== indexRef.current) return
+      let target = fromIndex
+      if (translationX < -60 || velocityX < -500) target = fromIndex + 1
+      else if (translationX > 60 || velocityX > 500) target = fromIndex - 1
+      goTo(target)
+    },
+    [goTo],
   )
 
   const rowStyle = useAnimatedStyle(() => ({
@@ -341,42 +373,33 @@ function DeckInner({ stats, prevStats, onClose }: WrappedDeckProps) {
         </Pressable>
       </View>
 
-      <GestureDetector gesture={deckGesture}>
-        <View style={styles.stage}>
-          <Pressable
-            onPress={() => goTo(indexRef.current - 1)}
-            accessibilityRole="button"
-            accessibilityLabel="Previous slide"
-            style={[styles.tapZoneLeft, { zIndex: 1 }]}
-          />
-          <Pressable
-            onPress={advance}
-            accessibilityRole="button"
-            accessibilityLabel="Next slide"
-            style={[styles.tapZoneRight, { zIndex: 1 }]}
-          />
-          <Animated.View style={[styles.row, rowStyle]} pointerEvents="box-none">
-            {slides.map((kind, i) =>
-              Math.abs(i - index) <= 1 ? (
-                <View
-                  key={`${kind}-${i}`}
-                  style={[styles.pane, { width, left: i * width }]}
-                  pointerEvents="box-none"
-                >
-                  <SlideShell key={`${kind}-${i === index}`} active={i === index}>
-                    <ScrollView
-                      showsVerticalScrollIndicator={false}
-                      contentContainerStyle={styles.slideScrollContent}
-                    >
-                      {renderSlide(kind)}
-                    </ScrollView>
-                  </SlideShell>
-                </View>
-              ) : null,
-            )}
-          </Animated.View>
-        </View>
-      </GestureDetector>
+      <View style={styles.stage}>
+        <Animated.View style={[styles.row, rowStyle]} pointerEvents="box-none">
+          {slides.map((kind, i) =>
+            Math.abs(i - index) <= 1 ? (
+              <SlidePane
+                key={`${kind}-${i}`}
+                slideIndex={i}
+                isFirst={i === 0}
+                isLast={i === slides.length - 1}
+                width={width}
+                offsetX={offsetX}
+                onNavigate={handleNavigate}
+                onHoldChange={setPaused}
+              >
+                <SlideShell key={`${kind}-${i === index}`} active={i === index}>
+                  <ScrollView
+                    showsVerticalScrollIndicator={false}
+                    contentContainerStyle={styles.slideScrollContent}
+                  >
+                    {renderSlide(kind)}
+                  </ScrollView>
+                </SlideShell>
+              </SlidePane>
+            ) : null,
+          )}
+        </Animated.View>
+      </View>
 
       <View style={[styles.controls, { paddingBottom: insets.bottom + 12 }]}>
         <Pressable
