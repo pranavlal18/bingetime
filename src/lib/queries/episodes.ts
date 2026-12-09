@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { getSeasonDetails } from '@/lib/tmdb'
 import { useAuth } from '@/contexts/AuthContext'
-import { episodeKeys, showKeys } from './keys'
+import { episodeKeys, showKeys, wrappedKeys } from './keys'
 import type { TMDbSeasonDetails, EpisodeCardData, ShowWithUserData } from '@/types'
 
 // ── Types ──
@@ -264,6 +264,7 @@ export function useToggleEpisodeWatched() {
       queryClient.invalidateQueries({ queryKey: ['profile'] })
       // Refresh stats (weekly chart, watch time, catch-up rate, etc.)
       queryClient.invalidateQueries({ queryKey: ['stats'] })
+      queryClient.invalidateQueries({ queryKey: wrappedKeys.all })
     },
   })
 }
@@ -368,6 +369,7 @@ export function useBatchMarkWatched() {
       queryClient.invalidateQueries({ queryKey: ['profile'] })
       // Refresh stats (weekly chart, watch time, catch-up rate, etc.)
       queryClient.invalidateQueries({ queryKey: ['stats'] })
+      queryClient.invalidateQueries({ queryKey: wrappedKeys.all })
     },
   })
 }

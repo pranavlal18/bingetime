@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { getImageUrl, getMovieDetails, searchMovie } from '@/lib/tmdb'
 import { useAuth } from '@/contexts/AuthContext'
 import type { Movie, UserMovie } from '@/types'
-import { movieKeys } from './keys'
+import { movieKeys, wrappedKeys } from './keys'
 import Toast from 'react-native-toast-message'
 
 // ── Types for joined query result ──
@@ -176,6 +176,7 @@ export function useMarkMovieWatched() {
       queryClient.invalidateQueries({ queryKey: ['profile'] })
       // Refresh stats (weekly chart, watch time, catch-up rate, etc.)
       queryClient.invalidateQueries({ queryKey: ['stats'] })
+      queryClient.invalidateQueries({ queryKey: wrappedKeys.all })
     },
   })
 }
@@ -257,6 +258,7 @@ export function useToggleMovieWatched() {
       queryClient.invalidateQueries({ queryKey: ['profile'] })
       // Refresh stats (weekly chart, watch time, catch-up rate, etc.)
       queryClient.invalidateQueries({ queryKey: ['stats'] })
+      queryClient.invalidateQueries({ queryKey: wrappedKeys.all })
     },
   })
 }
@@ -285,6 +287,7 @@ export function useToggleMovieWatchlist() {
       queryClient.invalidateQueries({ queryKey: ['profile'] })
       // Refresh stats (tab counts, remaining, watch time, etc.)
       queryClient.invalidateQueries({ queryKey: ['stats'] })
+      queryClient.invalidateQueries({ queryKey: wrappedKeys.all })
     },
     onError: () => {
       Toast.show({
