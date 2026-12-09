@@ -1,8 +1,11 @@
-// ─── WrappedDeck — splash host + paging story deck ───
+// ─── WrappedDeck — splash host + custom gesture story deck ───
+// Layers: auto-play entrance choreography per slide, global tap/swipe/hold
+// navigation (elastic pan, 30/70 tap zones, press-and-hold pause), and
+// in-card micro-gestures above the tap zones. Auto-advance drives the
+// segment progress; hold/scrub pause it via shared-value timing.
 
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  FlatList,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,6 +16,17 @@ import {
 import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { router } from 'expo-router'
+import { Gesture, GestureDetector } from 'react-native-gesture-handler'
+import Animated, {
+  cancelAnimation,
+  Easing,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated'
 import { ThemeContext, useTheme } from '@/contexts/ThemeContext'
 import { getThemePayload } from '@/themes'
 import { hapticLight } from '@/utils/haptics'
@@ -25,6 +39,7 @@ import {
   type SlideKind,
 } from '@/lib/wrapped/logic'
 import WrappedSplash from './WrappedSplash'
+import { MOTION, SLIDE_DURATIONS, SPRINGS, useReducedMotion } from './motion'
 import {
   FinaleSlide,
   GenresSlide,
@@ -67,34 +82,80 @@ export default function WrappedDeck({ stats, prevStats, onClose }: WrappedDeckPr
   )
 }
 
+// ── Progress segment ──
+
+const ProgressSegment = memo(function ProgressSegment({
+  state,
+  progress,
+  doneColor,
+  activeColor,
+  trackColor,
+}: {
+  state: 'done' | 'current' | 'todo'
+  progress: SharedValue<number>
+  doneColor: string
+  activeColor: string
+  trackColor: string
+}) {
+  const style = useAnimatedStyle(() => ({
+    transform: [{ scaleX: state === 'current' ? progress.value : state === 'done' ? 1 : 0 }],
+  }))
+
+  return (
+    <View style={[styles.segmentTrack, { backgroundColor: trackColor }]}>
+      <Animated.View
+        style={[
+          styles.segmentFill,
+          { backgroundColor: state === 'todo' ? trackColor : state === 'current' ? activeColor : doneColor },
+          style,
+        ]}
+      />
+    </View>
+  )
+})
+
 function DeckInner({ stats, prevStats, onClose }: WrappedDeckProps) {
   const { colors } = useTheme()
   const insets = useSafeAreaInsets()
   const { width } = useWindowDimensions()
+  const reduced = useReducedMotion()
   const [splashDone, setSplashDone] = useState(false)
   const [index, setIndex] = useState(0)
-  const listRef = useRef<FlatList<SlideKind>>(null)
+  const [paused, setPaused] = useState(false)
+  const [externalPaused, setExternalPaused] = useState(false)
+
+  const indexRef = useRef(0)
+  const offsetX = useSharedValue(0)
+  const progress = useSharedValue(0)
+  const lastTimedIndexRef = useRef(-1)
 
   // Freeze the slide list the moment the splash completes: prev-year data
   // arriving later must never insert/shift slides under the user mid-view.
   const [frozenSlides, setFrozenSlides] = useState<SlideKind[] | null>(null)
   const liveSlides = useMemo(() => buildSlides(stats, prevStats), [stats, prevStats])
   const slides = frozenSlides ?? liveSlides
+  const slidesRef = useRef(slides)
+  useEffect(() => {
+    slidesRef.current = slides
+  }, [slides])
   const persona = useMemo(() => getPersona(stats), [stats])
 
   const goTo = useCallback(
     (next: number) => {
-      const clamped = Math.max(0, Math.min(slides.length - 1, next))
-      setIndex((prev) => {
-        if (clamped !== prev) hapticLight()
-        return clamped
-      })
-      listRef.current?.scrollToOffset({ offset: clamped * width, animated: true })
+      const clamped = Math.max(0, Math.min(slidesRef.current.length - 1, next))
+      if (clamped !== indexRef.current) {
+        indexRef.current = clamped
+        setIndex(clamped)
+        hapticLight()
+      }
+      offsetX.value = withSpring(-clamped * width, SPRINGS.smooth)
     },
-    [slides.length, width],
+    [width, offsetX],
   )
+  const goToRef = useRef(goTo)
+  goToRef.current = goTo
 
-  const advance = useCallback(() => goTo(index + 1), [goTo, index])
+  const advance = useCallback(() => goTo(indexRef.current + 1), [goTo])
 
   const handleSplashDone = useCallback(() => {
     setFrozenSlides(buildSlides(stats, prevStats))
@@ -102,9 +163,95 @@ function DeckInner({ stats, prevStats, onClose }: WrappedDeckProps) {
   }, [stats, prevStats])
 
   const replay = useCallback(() => {
+    indexRef.current = 0
     setIndex(0)
+    offsetX.value = 0
+    progress.value = 0
     hapticLight()
-    listRef.current?.scrollToOffset({ offset: 0, animated: true })
+  }, [offsetX, progress])
+
+  // Auto-advance: shared progress drives the current segment; pauses freeze
+  // it in place and resume from the remaining fraction.
+  useEffect(() => {
+    if (!splashDone) return
+    const kind = slides[index]
+    if (!kind) return
+    const duration = SLIDE_DURATIONS[kind]
+    const isLast = index === slides.length - 1
+
+    if (lastTimedIndexRef.current !== index) {
+      lastTimedIndexRef.current = index
+      progress.value = 0
+    }
+
+    if (reduced || paused || externalPaused || duration === 0) {
+      cancelAnimation(progress)
+      if (isLast) progress.value = 1
+      return
+    }
+    if (isLast) {
+      progress.value = 1
+      return
+    }
+
+    const remaining = Math.max(0, duration * (1 - progress.value))
+    progress.value = withTiming(
+      1,
+      { duration: remaining, easing: Easing.linear },
+      (finished) => {
+        if (finished) runOnJS(goToRef.current)(indexRef.current + 1)
+      },
+    )
+    return () => cancelAnimation(progress)
+  }, [index, paused, externalPaused, reduced, splashDone, slides, progress])
+
+  const panGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX([-12, 12])
+        .failOffsetY([-20, 20])
+        .onUpdate((e) => {
+          const idx = indexRef.current
+          const len = slidesRef.current.length
+          let off = e.translationX
+          if ((idx === 0 && off > 0) || (idx === len - 1 && off < 0)) off *= 0.35
+          offsetX.value = -idx * width + off
+        })
+        .onEnd((e) => {
+          const idx = indexRef.current
+          let target = idx
+          if (e.translationX < -60 || e.velocityX < -500) target = idx + 1
+          else if (e.translationX > 60 || e.velocityX > 500) target = idx - 1
+          runOnJS(goToRef.current)(target)
+        }),
+    [width, offsetX],
+  )
+
+  const holdGesture = useMemo(
+    () =>
+      Gesture.LongPress()
+        .minDuration(250)
+        .onStart(() => {
+          runOnJS(setPaused)(true)
+        })
+        .onFinalize(() => {
+          runOnJS(setPaused)(false)
+        }),
+    [],
+  )
+
+  const deckGesture = useMemo(
+    () => Gesture.Simultaneous(panGesture, holdGesture),
+    [panGesture, holdGesture],
+  )
+
+  const rowStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: offsetX.value }],
+  }))
+
+  const openShow = useCallback((showId: string) => {
+    hapticLight()
+    router.push(`/show/${showId}`)
   }, [])
 
   const renderSlide = useCallback(
@@ -117,25 +264,25 @@ function DeckInner({ stats, prevStats, onClose }: WrappedDeckProps) {
         case 'yearOverYear':
           return prevStats ? <YearOverYearSlide stats={stats} prevStats={prevStats} /> : null
         case 'series':
-          return <SeriesSlide stats={stats} />
+          return <SeriesSlide stats={stats} onOpenShow={openShow} />
         case 'movies':
           return <MoviesSlide stats={stats} />
         case 'topSeries':
           return (
-            <TopSeriesSlide
-              stats={stats}
-              onOpenShow={(showId) => {
-                hapticLight()
-                router.push(`/show/${showId}`)
-              }}
-            />
+            <TopSeriesSlide stats={stats} onOpenShow={openShow} />
           )
         case 'yearSpecial':
           return <YearSpecialSlide stats={stats} />
         case 'genres':
           return <GenresSlide stats={stats} />
         case 'persona':
-          return <PersonaSlide stats={stats} persona={persona} />
+          return (
+            <PersonaSlide
+              stats={stats}
+              persona={persona}
+              onScrubbingChange={setExternalPaused}
+            />
+          )
         case 'finale':
           return (
             <FinaleSlide
@@ -150,7 +297,7 @@ function DeckInner({ stats, prevStats, onClose }: WrappedDeckProps) {
           )
       }
     },
-    [stats, prevStats, persona, advance, replay],
+    [stats, prevStats, persona, advance, replay, openShow],
   )
 
   if (!splashDone) {
@@ -170,19 +317,13 @@ function DeckInner({ stats, prevStats, onClose }: WrappedDeckProps) {
       <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
         <View style={styles.segments}>
           {slides.map((kind, i) => (
-            <View
+            <ProgressSegment
               key={`${kind}-${i}`}
-              style={[
-                styles.segment,
-                {
-                  backgroundColor:
-                    i === index
-                      ? colors.tertiary
-                      : i < index
-                        ? colors.primary
-                        : colors.surfaceContainerHighest,
-                },
-              ]}
+              state={i < index ? 'done' : i === index ? 'current' : 'todo'}
+              progress={progress}
+              doneColor={colors.primary}
+              activeColor={colors.tertiary}
+              trackColor={colors.surfaceContainerHighest}
             />
           ))}
         </View>
@@ -200,45 +341,42 @@ function DeckInner({ stats, prevStats, onClose }: WrappedDeckProps) {
         </Pressable>
       </View>
 
-      <FlatList<SlideKind>
-        ref={listRef}
-        data={slides}
-        keyExtractor={(kind, i) => `${kind}-${i}`}
-        extraData={index}
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        snapToInterval={width}
-        snapToAlignment="start"
-        decelerationRate="fast"
-        windowSize={2}
-        initialNumToRender={1}
-        removeClippedSubviews
-        getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
-        onMomentumScrollEnd={(e) => {
-          const next = Math.max(
-            0,
-            Math.min(slides.length - 1, Math.round(e.nativeEvent.contentOffset.x / width)),
-          )
-          if (next !== index) {
-            hapticLight()
-            setIndex(next)
-          }
-        }}
-        renderItem={({ item, index: idx }) => (
-          <View style={{ width }}>
-            <SlideShell key={`${item}-${idx === index}`} active={idx === index}>
-              <ScrollView
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={styles.slideScrollContent}
-              >
-                {renderSlide(item)}
-              </ScrollView>
-            </SlideShell>
-          </View>
-        )}
-        style={styles.list}
-      />
+      <GestureDetector gesture={deckGesture}>
+        <View style={styles.stage}>
+          <Pressable
+            onPress={() => goTo(indexRef.current - 1)}
+            accessibilityRole="button"
+            accessibilityLabel="Previous slide"
+            style={[styles.tapZoneLeft, { zIndex: 1 }]}
+          />
+          <Pressable
+            onPress={advance}
+            accessibilityRole="button"
+            accessibilityLabel="Next slide"
+            style={[styles.tapZoneRight, { zIndex: 1 }]}
+          />
+          <Animated.View style={[styles.row, rowStyle]} pointerEvents="box-none">
+            {slides.map((kind, i) =>
+              Math.abs(i - index) <= 1 ? (
+                <View
+                  key={`${kind}-${i}`}
+                  style={[styles.pane, { width, left: i * width }]}
+                  pointerEvents="box-none"
+                >
+                  <SlideShell key={`${kind}-${i === index}`} active={i === index}>
+                    <ScrollView
+                      showsVerticalScrollIndicator={false}
+                      contentContainerStyle={styles.slideScrollContent}
+                    >
+                      {renderSlide(kind)}
+                    </ScrollView>
+                  </SlideShell>
+                </View>
+              ) : null,
+            )}
+          </Animated.View>
+        </View>
+      </GestureDetector>
 
       <View style={[styles.controls, { paddingBottom: insets.bottom + 12 }]}>
         <Pressable
@@ -299,10 +437,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 4,
   },
-  segment: {
+  segmentTrack: {
     flex: 1,
     height: 4,
     borderRadius: 2,
+    overflow: 'hidden',
+  },
+  segmentFill: {
+    flex: 1,
+    borderRadius: 2,
+    transformOrigin: 'left center',
   },
   closeBtn: {
     width: 44,
@@ -310,8 +454,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  list: {
+  stage: {
     flex: 1,
+  },
+  tapZoneLeft: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: '30%',
+  },
+  tapZoneRight: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: '70%',
+  },
+  row: {
+    flex: 1,
+    zIndex: 2,
+  },
+  pane: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
   },
   slideScrollContent: {
     flexGrow: 1,
@@ -360,3 +527,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 })
+
+// Referenced so the shared enter duration stays the single source of truth.
+void MOTION.enter
