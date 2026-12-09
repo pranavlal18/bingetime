@@ -35,14 +35,16 @@ import {
   SlideShell,
   TimeSlide,
   TopSeriesSlide,
+  YearOverYearSlide,
 } from './slides'
 
 interface WrappedDeckProps {
   stats: WrappedStats
+  prevStats?: WrappedStats
   onClose: () => void
 }
 
-export default function WrappedDeck({ stats, onClose }: WrappedDeckProps) {
+export default function WrappedDeck({ stats, prevStats, onClose }: WrappedDeckProps) {
   const outer = useTheme()
   const yearTheme = themeKeyForWrappedYear(stats.year)
   const skinValue = useMemo(
@@ -59,12 +61,12 @@ export default function WrappedDeck({ stats, onClose }: WrappedDeckProps) {
 
   return (
     <ThemeContext.Provider value={skinValue}>
-      <DeckInner stats={stats} onClose={onClose} />
+      <DeckInner stats={stats} prevStats={prevStats} onClose={onClose} />
     </ThemeContext.Provider>
   )
 }
 
-function DeckInner({ stats, onClose }: WrappedDeckProps) {
+function DeckInner({ stats, prevStats, onClose }: WrappedDeckProps) {
   const { colors } = useTheme()
   const insets = useSafeAreaInsets()
   const { width } = useWindowDimensions()
@@ -72,7 +74,7 @@ function DeckInner({ stats, onClose }: WrappedDeckProps) {
   const [index, setIndex] = useState(0)
   const listRef = useRef<FlatList<SlideKind>>(null)
 
-  const slides = useMemo(() => buildSlides(stats), [stats])
+  const slides = useMemo(() => buildSlides(stats, prevStats), [stats, prevStats])
   const persona = useMemo(() => getPersona(stats), [stats])
 
   const goTo = useCallback(
@@ -102,6 +104,8 @@ function DeckInner({ stats, onClose }: WrappedDeckProps) {
           return <IntroSlide stats={stats} onAdvance={advance} />
         case 'time':
           return <TimeSlide stats={stats} />
+        case 'yearOverYear':
+          return prevStats ? <YearOverYearSlide stats={stats} prevStats={prevStats} /> : null
         case 'series':
           return <SeriesSlide stats={stats} />
         case 'movies':
@@ -134,7 +138,7 @@ function DeckInner({ stats, onClose }: WrappedDeckProps) {
           )
       }
     },
-    [stats, persona, advance, replay],
+    [stats, prevStats, persona, advance, replay],
   )
 
   if (!splashDone) {

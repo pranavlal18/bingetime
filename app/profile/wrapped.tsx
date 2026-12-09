@@ -16,6 +16,10 @@ export default function WrappedScreen() {
   const insets = useSafeAreaInsets()
   const year = wrappedYearFor()
   const { data, isLoading, isError, refetch } = useWrappedStats(year)
+  const { data: prevData } = useWrappedStats(
+    year - 1,
+    !!data && data.totals.total_seconds > 0,
+  )
 
   const close = () => {
     if (router.canGoBack()) router.back()
@@ -84,7 +88,13 @@ export default function WrappedScreen() {
     )
   }
 
-  return <WrappedDeck stats={data} onClose={close} />
+  return (
+    <WrappedDeck
+      stats={data}
+      prevStats={prevData && prevData.totals.total_seconds > 0 ? prevData : undefined}
+      onClose={close}
+    />
+  )
 }
 
 const styles = StyleSheet.create({

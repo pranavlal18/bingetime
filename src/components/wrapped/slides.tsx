@@ -15,7 +15,13 @@ import Animated, {
 import { useTheme } from '@/contexts/ThemeContext'
 import { getImageUrl } from '@/lib/tmdb'
 import type { WrappedStats } from '@/lib/queries/wrapped'
-import { formatDuration, formatMinutes, type PersonaIcon } from '@/lib/wrapped/logic'
+import {
+  formatDuration,
+  formatMinutes,
+  getYearOverYear,
+  type PersonaIcon,
+  type YearMetricDelta,
+} from '@/lib/wrapped/logic'
 import CountUp from './CountUp'
 import { MOTION, useReducedMotion } from './motion'
 
@@ -300,6 +306,141 @@ export const TimeSlide = memo(function TimeSlide({ stats }: { stats: WrappedStat
       </Text>
       <Text style={[styles.timeFoot, { color: colors.onSurfaceVariant }]}>
         That is {yearPct}% of your whole year.
+      </Text>
+    </View>
+  )
+})
+
+// ── Year over year (only when last year has data) ──
+
+function deltaCaption(metric: YearMetricDelta): string {
+  if (metric.isNew) return 'New this year'
+  if (metric.useAbsolute) {
+    const sign = metric.deltaSeconds >= 0 ? '+' : '-'
+    return `${sign}${formatDuration(Math.abs(metric.deltaSeconds)).label} vs last year`
+  }
+  if (metric.pct === null) return ''
+  return `${metric.pct > 0 ? '+' : ''}${metric.pct}% vs last year`
+}
+
+function YoYMetricBlock({
+  label,
+  metric,
+  prevYear,
+  index,
+}: {
+  label: string
+  metric: YearMetricDelta
+  prevYear: number
+  index: number
+}) {
+  const { colors } = useTheme()
+  const max = Math.max(metric.currentSeconds, metric.previousSeconds, 1)
+  const caption = deltaCaption(metric)
+  const captionColor =
+    metric.isNew || metric.pct === null
+      ? colors.onSurfaceVariant
+      : metric.pct > 0
+        ? colors.primary
+        : metric.pct < 0
+          ? colors.tertiary
+          : colors.onSurfaceVariant
+
+  return (
+    <View style={styles.yoyMetric}>
+      <View style={styles.rankHead}>
+        <Text style={[styles.yoyMetricLabel, { color: colors.onSurface }]}>{label}</Text>
+        <Text style={[styles.yoyMetricValue, { color: colors.onSurface }]}>
+          {formatDuration(metric.currentSeconds).label}
+        </Text>
+      </View>
+      <AnimatedBar
+        fraction={metric.currentSeconds / max}
+        color={colors.primary}
+        delay={index * MOTION.stagger}
+        height={10}
+      />
+      <View style={styles.yoyPrevBarWrap}>
+        <AnimatedBar
+          fraction={metric.previousSeconds / max}
+          color={colors.outline}
+          delay={index * MOTION.stagger + 30}
+          height={10}
+        />
+      </View>
+      <View style={styles.rankHead}>
+        <Text style={[styles.yoyPrevCaption, { color: colors.onSurfaceVariant }]}>
+          {formatDuration(metric.previousSeconds).label} · {prevYear}
+        </Text>
+        <Text style={[styles.yoyDelta, { color: captionColor }]}>{caption}</Text>
+      </View>
+    </View>
+  )
+}
+
+export const YearOverYearSlide = memo(function YearOverYearSlide({
+  stats,
+  prevStats,
+}: {
+  stats: WrappedStats
+  prevStats: WrappedStats
+}) {
+  const { colors } = useTheme()
+  const yoy = getYearOverYear(stats, prevStats)
+  if (!yoy) return null
+
+  const total = yoy.total
+  let headline: string
+  let iconName: 'trending-up' | 'trending-down' | 'analytics-outline'
+  let iconColor: string
+  if (total.pct === null) {
+    const sign = total.deltaSeconds >= 0 ? '+' : '-'
+    headline = `${sign}${formatDuration(Math.abs(total.deltaSeconds)).label} vs last year`
+    iconName = 'analytics-outline'
+    iconColor = colors.primary
+  } else if (total.pct >= 1) {
+    headline = `${total.pct}% more watching`
+    iconName = 'trending-up'
+    iconColor = colors.primary
+  } else if (total.pct <= -1) {
+    headline = `${Math.abs(total.pct)}% less watching`
+    iconName = 'trending-down'
+    iconColor = colors.tertiary
+  } else {
+    headline = 'Same as last year'
+    iconName = 'analytics-outline'
+    iconColor = colors.primary
+  }
+
+  const metrics: Array<{ label: string; metric: YearMetricDelta }> = [
+    { label: 'Total', metric: yoy.total },
+    { label: 'Series', metric: yoy.series },
+    { label: 'Movies', metric: yoy.movies },
+  ]
+
+  return (
+    <View style={styles.rootCenter}>
+      <Eyebrow text="Year over year" color={colors.primary} />
+
+      <View style={styles.yoyYears}>
+        <Text style={[styles.yoyYearMuted, { color: colors.onSurfaceVariant }]}>{yoy.prevYear}</Text>
+        <Ionicons name="arrow-forward" size={22} color={colors.onSurfaceVariant} />
+        <Text style={[styles.yoyYearCurrent, { color: colors.primary }]}>{stats.year}</Text>
+      </View>
+
+      <View style={styles.yoyHeadline}>
+        <Ionicons name={iconName} size={24} color={iconColor} />
+        <Text style={[styles.yoyHeadlineText, { color: colors.onSurface }]}>{headline}</Text>
+      </View>
+
+      <View style={styles.yoyList}>
+        {metrics.map((m, i) => (
+          <YoYMetricBlock key={m.label} label={m.label} metric={m.metric} prevYear={yoy.prevYear} index={i} />
+        ))}
+      </View>
+
+      <Text style={[styles.yoyFootnote, { color: colors.onSurfaceVariant }]}>
+        Compared with your {yoy.prevYear} total of {formatDuration(yoy.total.previousSeconds).label}
       </Text>
     </View>
   )
@@ -1293,5 +1434,77 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     opacity: 0.7,
+  },
+  yoyYears: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 16,
+  },
+  yoyYearMuted: {
+    fontFamily: 'Inter',
+    fontSize: 30,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  yoyYearCurrent: {
+    fontFamily: 'Inter',
+    fontSize: 30,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  yoyHeadline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 16,
+  },
+  yoyHeadlineText: {
+    fontFamily: 'Inter',
+    fontSize: 20,
+    fontWeight: '800',
+  },
+  yoyList: {
+    width: '100%',
+    maxWidth: 300,
+    marginTop: 30,
+    gap: 24,
+  },
+  yoyMetric: {},
+  yoyMetricLabel: {
+    fontFamily: 'Inter',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  yoyMetricValue: {
+    fontFamily: 'Inter',
+    fontSize: 15,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  yoyPrevBarWrap: {
+    marginTop: 6,
+  },
+  yoyPrevCaption: {
+    fontFamily: 'Inter',
+    fontSize: 12,
+    fontWeight: '500',
+    marginTop: 6,
+    fontVariant: ['tabular-nums'],
+  },
+  yoyDelta: {
+    fontFamily: 'Inter',
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 6,
+    fontVariant: ['tabular-nums'],
+  },
+  yoyFootnote: {
+    fontFamily: 'Inter',
+    fontSize: 13,
+    fontWeight: '500',
+    marginTop: 26,
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
   },
 })
