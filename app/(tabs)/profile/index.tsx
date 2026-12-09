@@ -26,6 +26,9 @@ import {
   useFavorites,
 } from '@/lib/queries/profile'
 import { useWatchTimeBreakdown } from '@/lib/queries/stats'
+import { useWrappedStats } from '@/lib/queries/wrapped'
+import { isWrappedFeatured, wrappedYearFor } from '@/lib/wrapped/logic'
+import WrappedPromoCard from '@/components/wrapped/WrappedPromoCard'
 import SkeletonBlock from '@/components/skeletons/SkeletonBlock'
 import { useTheme } from '@/contexts/ThemeContext'
 
@@ -542,6 +545,7 @@ export default function ProfileScreen() {
 
   const { data: stats, isLoading: statsLoading } = useProfileStats()
   const { data: watchTime, isLoading: watchTimeLoading } = useWatchTimeBreakdown()
+  const { data: wrappedStats } = useWrappedStats(wrappedYearFor())
   const { data: shows, isLoading: showsLoading } = useShows()
   const { data: movies, isLoading: moviesLoading } = useMovies()
   const { data: continueWatching } = useContinueWatching()
@@ -872,6 +876,20 @@ export default function ProfileScreen() {
             </Pressable>
           </View>
         )}
+
+        {/* ── Wrapped Promo ── */}
+        {wrappedStats && wrappedStats.totals.total_seconds > 0 ? (
+          <View style={{ paddingHorizontal: 20, marginBottom: 16 }}>
+            <WrappedPromoCard
+              stats={wrappedStats}
+              featured={isWrappedFeatured()}
+              onPress={() => {
+                hapticLight()
+                router.push('/profile/wrapped')
+              }}
+            />
+          </View>
+        ) : null}
 
         {/* ── Statistics Link ── */}
         <SectionHeader

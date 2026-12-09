@@ -230,6 +230,10 @@ function InnerLayout() {
             options={{ animation: 'fade' }}
           />
           <Stack.Screen
+            name="profile/wrapped-stats"
+            options={{ animation: 'slide_from_right' }}
+          />
+          <Stack.Screen
             name="onboarding"
             options={{ animation: 'slide_from_right', gestureEnabled: false }}
           />
