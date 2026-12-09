@@ -21,10 +21,12 @@ import Animated, {
 import { useTheme } from '@/contexts/ThemeContext'
 import { getImageUrl } from '@/lib/tmdb'
 import { MOTION, useReducedMotion } from './motion'
+import type { SplashVariant } from '@/lib/wrapped/logic'
 
 interface WrappedSplashProps {
   posterPaths: Array<string | null>
   onDone: () => void
+  variant: SplashVariant
 }
 
 function PosterTile({
@@ -34,6 +36,8 @@ function PosterTile({
   height,
   reduced,
   corner,
+  variant = 'cascade',
+  fanOffset = 0,
 }: {
   uri: string | null
   index: number
@@ -41,6 +45,8 @@ function PosterTile({
   height: number
   reduced: boolean
   corner?: boolean
+  variant?: SplashVariant
+  fanOffset?: number
 }) {
   const { colors } = useTheme()
   const p = useSharedValue(reduced ? 1 : 0)
@@ -56,13 +62,22 @@ function PosterTile({
     )
   }, [reduced, index, p])
 
-  const style = useAnimatedStyle(() => ({
-    opacity: p.value * (corner ? 0.3 : 1),
-    transform: [
-      { scale: 0.8 + 0.2 * p.value },
-      { translateY: 16 * (1 - p.value) },
-    ],
-  }))
+  const style = useAnimatedStyle(() => {
+    const pv = p.value
+    const translateX = variant === 'filmStrip' ? -24 * (1 - pv) : 0
+    const translateY = variant === 'fan' ? 24 * (1 - pv) : variant === 'filmStrip' ? 0 : 16 * (1 - pv)
+    const scale = variant === 'fan' ? 0.6 + 0.4 * pv : 0.8 + 0.2 * pv
+    const rotate = variant === 'fan' ? fanOffset * (-10 + 16 * pv) : 0
+    return {
+      opacity: pv * (corner ? 0.3 : 1),
+      transform: [
+        { translateX },
+        { translateY },
+        { scale },
+        { rotate: `${rotate}deg` },
+      ],
+    }
+  })
 
   return (
     <Animated.View
@@ -89,7 +104,7 @@ function PosterTile({
   )
 }
 
-const WrappedSplash = memo(function WrappedSplash({ posterPaths, onDone }: WrappedSplashProps) {
+const WrappedSplash = memo(function WrappedSplash({ posterPaths, onDone, variant }: WrappedSplashProps) {
   const { colors } = useTheme()
   const reduced = useReducedMotion()
   const { width: windowW } = useWindowDimensions()
@@ -169,16 +184,32 @@ const WrappedSplash = memo(function WrappedSplash({ posterPaths, onDone }: Wrapp
       ))}
 
       <View style={styles.center}>
-        <View style={styles.cascadeRow}>
-          {[0, 1, 2].map((i) => (
-            <PosterTile key={i} uri={urls[i] ?? null} index={i} width={64} height={92} reduced={reduced} />
-          ))}
-        </View>
-        <View style={[styles.cascadeRow, styles.cascadeRow2]}>
-          {[3, 4].map((i) => (
-            <PosterTile key={i} uri={urls[i] ?? null} index={i} width={64} height={92} reduced={reduced} />
-          ))}
-        </View>
+        {variant === 'filmStrip' ? (
+          <View style={styles.cascadeRow}>
+            {[0, 1, 2, 3, 4].map((i) => (
+              <PosterTile key={i} uri={urls[i] ?? null} index={i} width={54} height={78} reduced={reduced} variant="filmStrip" />
+            ))}
+          </View>
+        ) : variant === 'fan' ? (
+          <View style={[styles.cascadeRow, { gap: 8 }]}>
+            {[0, 1, 2, 3, 4].map((i) => (
+              <PosterTile key={i} uri={urls[i] ?? null} index={i} width={54} height={80} reduced={reduced} variant="fan" fanOffset={i - 2} />
+            ))}
+          </View>
+        ) : (
+          <>
+            <View style={styles.cascadeRow}>
+              {[0, 1, 2].map((i) => (
+                <PosterTile key={i} uri={urls[i] ?? null} index={i} width={64} height={92} reduced={reduced} />
+              ))}
+            </View>
+            <View style={[styles.cascadeRow, styles.cascadeRow2]}>
+              {[3, 4].map((i) => (
+                <PosterTile key={i} uri={urls[i] ?? null} index={i} width={64} height={92} reduced={reduced} />
+              ))}
+            </View>
+          </>
+        )}
 
         <Animated.View style={[styles.logoWrap, logoStyle]}>
           <Animated.Text style={[styles.logo, { color: colors.primary }]}>BINGETIME</Animated.Text>

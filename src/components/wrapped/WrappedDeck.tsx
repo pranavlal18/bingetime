@@ -13,10 +13,17 @@ import {
 import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { router } from 'expo-router'
-import { useTheme } from '@/contexts/ThemeContext'
+import { ThemeContext, useTheme } from '@/contexts/ThemeContext'
+import { getThemePayload } from '@/themes'
 import { hapticLight } from '@/utils/haptics'
 import type { WrappedStats } from '@/lib/queries/wrapped'
-import { buildSlides, getPersona, type SlideKind } from '@/lib/wrapped/logic'
+import {
+  buildSlides,
+  getPersona,
+  splashVariantForYear,
+  themeKeyForWrappedYear,
+  type SlideKind,
+} from '@/lib/wrapped/logic'
 import WrappedSplash from './WrappedSplash'
 import {
   FinaleSlide,
@@ -36,6 +43,28 @@ interface WrappedDeckProps {
 }
 
 export default function WrappedDeck({ stats, onClose }: WrappedDeckProps) {
+  const outer = useTheme()
+  const yearTheme = themeKeyForWrappedYear(stats.year)
+  const skinValue = useMemo(
+    () => ({
+      themeKey: yearTheme,
+      colors: getThemePayload(yearTheme).colors,
+      tabBar: outer.tabBar,
+      glass: outer.glass,
+      availableThemes: outer.availableThemes,
+      setTheme: outer.setTheme,
+    }),
+    [yearTheme, outer.tabBar, outer.glass, outer.availableThemes, outer.setTheme],
+  )
+
+  return (
+    <ThemeContext.Provider value={skinValue}>
+      <DeckInner stats={stats} onClose={onClose} />
+    </ThemeContext.Provider>
+  )
+}
+
+function DeckInner({ stats, onClose }: WrappedDeckProps) {
   const { colors } = useTheme()
   const insets = useSafeAreaInsets()
   const { width } = useWindowDimensions()
@@ -113,6 +142,7 @@ export default function WrappedDeck({ stats, onClose }: WrappedDeckProps) {
       <WrappedSplash
         posterPaths={stats.top_shows.map((s) => s.poster_path)}
         onDone={() => setSplashDone(true)}
+        variant={splashVariantForYear(stats.year)}
       />
     )
   }
