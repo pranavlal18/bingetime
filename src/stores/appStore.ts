@@ -24,6 +24,8 @@ interface AppState extends AppSettings {
   setWallpaper: (wp: WallpaperSettings) => void
   updateWallpaper: (partial: Partial<WallpaperSettings>) => void
   removeWallpaper: () => void
+  wrappedPromptYear: number | null
+  setWrappedPromptYear: (year: number | null) => void
 }
 
 export const useAppStore = create<AppState>()(
@@ -42,6 +44,7 @@ export const useAppStore = create<AppState>()(
       onboardingPending: false,
       customAvatarUri: null,
       wallpaper: null,
+      wrappedPromptYear: null,
 
       setShowsViewMode: (mode) => set({ showsViewMode: mode }),
       setMoviesViewMode: (mode) => set({ moviesViewMode: mode }),
@@ -57,6 +60,7 @@ export const useAppStore = create<AppState>()(
       updateWallpaper: (partial) =>
         set((s) => (s.wallpaper ? { wallpaper: { ...s.wallpaper, ...partial } } : {})),
       removeWallpaper: () => set({ wallpaper: null }),
+      setWrappedPromptYear: (year) => set({ wrappedPromptYear: year }),
     }),
     {
       name: 'bingetime-settings',

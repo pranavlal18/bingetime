@@ -176,3 +176,42 @@ export async function getPermissionStatus() {
 
   return await mod.getPermissionsAsync()
 }
+
+/**
+ * Schedules the Jan 1, 9:00 AM local "Wrapped is here" notification for the
+ * given Wrapped year. Stable identifier makes re-scheduling idempotent:
+ * any existing reminder for that year is cancelled first.
+ */
+export async function scheduleWrappedReminder(wrappedYear: number, body: string) {
+  const mod = await getNotificationsModule()
+  if (!mod) return
+
+  const identifier = `bingetime-wrapped-${wrappedYear}`
+  await mod.cancelScheduledNotificationAsync(identifier).catch(() => {})
+
+  const fireDate = new Date(wrappedYear + 1, 0, 1, 9, 0, 0)
+  if (fireDate <= new Date()) return
+
+  await mod.scheduleNotificationAsync({
+    identifier,
+    content: {
+      title: `Your ${wrappedYear} Wrapped is here`,
+      body,
+      data: { screen: 'wrapped', wrappedYear },
+    },
+    trigger: {
+      type: 'date',
+      date: fireDate,
+      channelId: 'episode-reminders',
+    },
+  })
+}
+
+export async function cancelWrappedReminder(wrappedYear: number) {
+  const mod = await getNotificationsModule()
+  if (!mod) return
+
+  await mod
+    .cancelScheduledNotificationAsync(`bingetime-wrapped-${wrappedYear}`)
+    .catch(() => {})
+}

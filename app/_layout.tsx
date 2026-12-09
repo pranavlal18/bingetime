@@ -19,6 +19,8 @@ import AppWallpaper from '@/components/AppWallpaper'
 import * as SystemUI from 'expo-system-ui'
 import { useSegments, useRouter } from 'expo-router'
 import { useNotificationScheduler } from '@/hooks/useNotificationScheduler'
+import { useWrappedNotificationScheduler } from '@/hooks/useWrappedNotificationScheduler'
+import WrappedPrompt from '@/components/wrapped/WrappedPrompt'
 import { OfflineBanner } from '@/components/ui/OfflineBanner'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import Toast from 'react-native-toast-message'
@@ -127,8 +129,10 @@ function InnerLayout() {
 
     const sub = Notifications.addNotificationResponseReceivedListener(
       (response: any) => {
-        const { showId, showName } = response.notification.request.content.data ?? {}
-        if (showId) {
+        const { showId, showName, screen } = response.notification.request.content.data ?? {}
+        if (screen === 'wrapped') {
+          router.push('/profile/wrapped')
+        } else if (showId) {
           router.push(`/show/${showId}`)
         }
       }
@@ -139,6 +143,7 @@ function InnerLayout() {
   // Notification scheduler component (must be inside QueryClientProvider)
   function NotificationScheduler() {
     useNotificationScheduler()
+    useWrappedNotificationScheduler()
     return null
   }
 
@@ -249,11 +254,20 @@ function InnerLayout() {
             options={{ animation: 'slide_from_right' }}
           />
           <Stack.Screen
+            name="profile/wrapped"
+            options={{ animation: 'fade' }}
+          />
+          <Stack.Screen
+            name="profile/wrapped-stats"
+            options={{ animation: 'slide_from_right' }}
+          />
+          <Stack.Screen
             name="onboarding"
             options={{ animation: 'slide_from_right', gestureEnabled: false }}
           />
         </Stack>
         <Toast />
+        {user && segments[0] === '(tabs)' ? <WrappedPrompt /> : null}
       </PersistQueryClientProvider>
       </GestureHandlerRootView>
     </NavigationThemeProvider>

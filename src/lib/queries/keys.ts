@@ -32,3 +32,8 @@ export const profileKeys = {
   favorites: (userId: string) => ['profile', 'favorites', userId] as const,
   watchlist: (userId: string) => ['profile', 'watchlist', userId] as const,
 }
+
+export const wrappedKeys = {
+  all: ['wrapped'] as const,
+  year: (userId: string, year: number) => ['wrapped', userId, year] as const,
+}
