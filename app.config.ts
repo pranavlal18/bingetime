@@ -10,7 +10,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'BingeTime',
   slug: 'bingetime',
-  version: '1.1.1',
+  version: '1.2.0',
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'light',
@@ -50,6 +50,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
           'BingeTime needs access to your photos to set your profile picture and background.',
       },
     ],
+    'expo-sharing',
     ['./plugins/withAndroidAbi', { abi: androidAbi }],
   ],
   extra: {

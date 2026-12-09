@@ -1,7 +1,7 @@
 // ─── Wrapped slides — one idea per screen (figcraft-wrapped-v4 design) ───
 
-import { memo, useEffect, useState, type ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, View, type DimensionValue } from 'react-native'
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Alert, Pressable, StyleSheet, Text, View, type DimensionValue } from 'react-native'
 import { Image } from 'expo-image'
 import { Ionicons } from '@expo/vector-icons'
 import Animated, {
@@ -31,7 +31,8 @@ import { Canvas, Path, Skia } from '@shopify/react-native-skia'
 import { LinearGradient } from 'expo-linear-gradient'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
-import { hapticMedium } from '@/utils/haptics'
+import { hapticMedium, hapticSuccess } from '@/utils/haptics'
+import ViewShot, { captureRef } from 'react-native-view-shot'
 
 // ── Shared bits ──
 
@@ -1572,6 +1573,52 @@ function Sheen() {
   )
 }
 
+// ── Share card (fixed branded palette for captured artwork — not theme-driven) ──
+
+function ShareCard({
+  stats,
+  persona,
+}: {
+  stats: WrappedStats
+  persona: { title: string; proof: string; icon: PersonaIcon }
+}) {
+  const hours = Math.round(stats.totals.total_seconds / 3600).toLocaleString('en-US')
+  const topGenre = stats.genres[0]
+  return (
+    <LinearGradient
+      colors={['#2a1a3a', '#15121b', '#0d0a14']}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+      style={styles.shareCard}
+    >
+      <View style={styles.shareGlowA} pointerEvents="none" />
+      <View style={styles.shareGlowB} pointerEvents="none" />
+      <Text style={styles.shareBrand}>BINGETIME</Text>
+      <Text style={styles.shareTitle}>{stats.year} WRAPPED</Text>
+      <View style={styles.shareStrip}>
+        {stats.top_shows.slice(0, 5).map((s, i) => (
+          <PosterTile key={i} path={s.poster_path} width={56} height={84} radius={8} />
+        ))}
+      </View>
+      <Text style={styles.shareHours}>{hours}</Text>
+      <Text style={styles.shareHoursLabel}>HOURS WATCHED</Text>
+      <Text style={styles.shareLine}>
+        Series {formatDuration(stats.totals.series_seconds).label} · {stats.totals.episode_count} episodes
+      </Text>
+      <Text style={styles.shareLine}>
+        Movies {formatDuration(stats.totals.movie_seconds).label} · {stats.totals.movie_count} films
+      </Text>
+      <Text style={styles.sharePersona}>{persona.title.toUpperCase()}</Text>
+      {topGenre ? (
+        <Text style={styles.shareGenre}>
+          TOP GENRE · {topGenre.genre.toUpperCase()} {topGenre.pct}%
+        </Text>
+      ) : null}
+      <Text style={styles.shareFooter}>MADE WITH BINGETIME · {stats.year} IN BINGE</Text>
+    </LinearGradient>
+  )
+}
+
 // ── 08 Finale (detail sheet) ──
 
 const CONFETTI = Array.from({ length: 24 }, (_, i) => ({
@@ -1641,6 +1688,51 @@ export const FinaleSlide = memo(function FinaleSlide({
 }) {
   const { colors } = useTheme()
   const reduced = useReducedMotion()
+  const shareRef = useRef<any>(null)
+  const [sharing, setSharing] = useState(false)
+  const [shareReady, setShareReady] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    ;(async () => {
+      try {
+        const Sharing = await import('expo-sharing')
+        const available = await Sharing.isAvailableAsync()
+        if (alive) setShareReady(available)
+      } catch {
+        if (alive) setShareReady(false)
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  const onShare = async () => {
+    if (sharing || !shareRef.current) return
+    setSharing(true)
+    try {
+      const uri = await captureRef(shareRef.current, {
+        format: 'png',
+        quality: 1,
+        width: 1080,
+        height: 1920,
+      })
+      const Sharing = await import('expo-sharing')
+      if (!(await Sharing.isAvailableAsync())) throw new Error('unavailable')
+      await Sharing.shareAsync(uri, {
+        mimeType: 'image/png',
+        dialogTitle: 'Share your Wrapped',
+        UTI: 'public.png',
+      })
+      hapticSuccess()
+    } catch {
+      Alert.alert('Could not share', 'Try again in a moment.')
+    } finally {
+      setSharing(false)
+    }
+  }
+
   const confettiColors = [colors.primary, colors.tertiary, colors.accent, colors.statusUpToDate, colors.success]
   const topShow = stats.top_shows[0]?.name ?? '-'
   const topGenre = stats.genres[0] ? `${stats.genres[0].genre} - ${stats.genres[0].pct}%` : '-'
@@ -1663,6 +1755,11 @@ export const FinaleSlide = memo(function FinaleSlide({
 
   return (
     <View style={styles.rootCenter}>
+      <View pointerEvents="none" style={styles.shareCardHidden}>
+        <ViewShot ref={shareRef} options={{ format: 'png', quality: 1, width: 1080, height: 1920 }}>
+          <ShareCard stats={stats} persona={persona} />
+        </ViewShot>
+      </View>
       {!reduced ? (
         <View style={styles.confettiBox} pointerEvents="none">
           {CONFETTI.map((c, i) => (
@@ -1715,14 +1812,33 @@ export const FinaleSlide = memo(function FinaleSlide({
           <Sheen />
           <Text style={[styles.finaleBtnText, { color: colors.onSurface }]}>See full breakdown</Text>
         </Pressable>
-        <Pressable
-          onPress={onReplay}
-          accessibilityRole="button"
-          accessibilityLabel="Replay Wrapped"
-          style={styles.replayBtn}
-        >
-          <Text style={[styles.replayText, { color: colors.inverseOnSurface }]}>Replay</Text>
-        </Pressable>
+        <View style={styles.shareRow}>
+          {shareReady ? (
+            <Pressable
+              onPress={onShare}
+              disabled={sharing}
+              accessibilityRole="button"
+              accessibilityLabel="Share your Wrapped"
+              style={({ pressed }) => [
+                styles.shareBtn,
+                { borderColor: colors.inverseOnSurface, opacity: pressed || sharing ? 0.6 : 1 },
+              ]}
+            >
+              <Ionicons name="share-outline" size={18} color={colors.inverseOnSurface} />
+              <Text style={[styles.shareBtnText, { color: colors.inverseOnSurface }]}>
+                {sharing ? 'Sharing…' : 'Share'}
+              </Text>
+            </Pressable>
+          ) : null}
+          <Pressable
+            onPress={onReplay}
+            accessibilityRole="button"
+            accessibilityLabel="Replay Wrapped"
+            style={[styles.replayBtn, { flex: 1 }]}
+          >
+            <Text style={[styles.replayText, { color: colors.inverseOnSurface }]}>Replay</Text>
+          </Pressable>
+        </View>
       </View>
     </View>
   )
@@ -2638,5 +2754,122 @@ const styles = StyleSheet.create({
     borderRadius: 49,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  shareCardHidden: {
+    position: 'absolute',
+    left: -9999,
+    top: 0,
+  },
+  shareCard: {
+    width: 360,
+    height: 640,
+    padding: 28,
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  shareGlowA: {
+    position: 'absolute',
+    top: -80,
+    right: -80,
+    width: 260,
+    height: 260,
+    borderRadius: 130,
+    backgroundColor: '#7c3aed',
+    opacity: 0.18,
+  },
+  shareGlowB: {
+    position: 'absolute',
+    bottom: -60,
+    left: -80,
+    width: 220,
+    height: 220,
+    borderRadius: 110,
+    backgroundColor: '#ffb869',
+    opacity: 0.12,
+  },
+  shareBrand: {
+    fontFamily: 'Inter',
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 3,
+    color: '#cbc3d7',
+  },
+  shareTitle: {
+    fontFamily: 'Anton',
+    fontSize: 38,
+    color: '#ffffff',
+    marginTop: 8,
+  },
+  shareStrip: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 26,
+  },
+  shareHours: {
+    fontFamily: 'Anton',
+    fontSize: 64,
+    color: '#ffb869',
+    marginTop: 30,
+  },
+  shareHoursLabel: {
+    fontFamily: 'Inter',
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: 3,
+    color: '#d0bcff',
+    marginTop: 2,
+  },
+  shareLine: {
+    fontFamily: 'Inter',
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#e7e0ed',
+    marginTop: 10,
+    fontVariant: ['tabular-nums'],
+  },
+  sharePersona: {
+    fontFamily: 'Anton',
+    fontSize: 22,
+    letterSpacing: 0.5,
+    color: '#d0bcff',
+    marginTop: 22,
+  },
+  shareGenre: {
+    fontFamily: 'Inter',
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 1.5,
+    color: '#cbc3d7',
+    marginTop: 8,
+  },
+  shareFooter: {
+    position: 'absolute',
+    bottom: 22,
+    fontFamily: 'Inter',
+    fontSize: 11,
+    fontWeight: '600',
+    letterSpacing: 1.5,
+    color: '#ffffff',
+    opacity: 0.55,
+  },
+  shareRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 10,
+  },
+  shareBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 48,
+    borderRadius: 22,
+    borderWidth: 1,
+  },
+  shareBtnText: {
+    fontFamily: 'Inter',
+    fontSize: 15,
+    fontWeight: '700',
   },
 })
