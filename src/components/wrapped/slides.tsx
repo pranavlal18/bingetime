@@ -294,7 +294,9 @@ export const TimeSlide = memo(function TimeSlide({ stats }: { stats: WrappedStat
         {totals.episode_count} episodes - {totals.movie_count} films
       </Text>
       <Text style={[styles.timeLineSub, { color: colors.onSurfaceVariant }]}>
-        {totals.active_days} active days - streak {signals.longest_streak_days}
+        {signals.timestamps_distinct_ratio >= 0.5
+          ? `${totals.active_days} active days - streak ${signals.longest_streak_days}`
+          : `${totals.active_days} active days`}
       </Text>
       <Text style={[styles.timeFoot, { color: colors.onSurfaceVariant }]}>
         That is {yearPct}% of your whole year.
@@ -580,12 +582,12 @@ export const PersonaSlide = memo(function PersonaSlide({
         </Text>
         <View style={[styles.perforation, { borderColor: colors.outlineVariant }]} />
         <Text style={[styles.ticketProof, { color: colors.onSurface }]}>{persona.proof}</Text>
-        {signals.biggest_day ? (
+        {signals.timestamps_distinct_ratio >= 0.5 && signals.biggest_day ? (
           <Text style={[styles.ticketLine, { color: colors.onSurfaceVariant }]}>
             {shortDate(signals.biggest_day.date)} held {formatDuration(signals.biggest_day.seconds).label}
           </Text>
         ) : null}
-        {signals.longest_streak_days > 0 ? (
+        {signals.timestamps_distinct_ratio >= 0.5 && signals.longest_streak_days > 0 ? (
           <Text style={[styles.ticketLine, { color: colors.onSurfaceVariant }]}>
             {signals.longest_streak_days}-day longest streak
           </Text>
@@ -706,7 +708,12 @@ export const FinaleSlide = memo(function FinaleSlide({
     ['FILMS', String(stats.totals.movie_count)],
     ['TOP SERIES', topShow],
     ['TOP GENRE', topGenre],
-    ['BIGGEST DAY', biggest ? `${formatDuration(biggest.seconds).label} - ${shortDate(biggest.date)}` : '-'],
+    [
+      'BIGGEST DAY',
+      stats.persona_signals.timestamps_distinct_ratio >= 0.5 && biggest
+        ? `${formatDuration(biggest.seconds).label} - ${shortDate(biggest.date)}`
+        : '-',
+    ],
   ]
 
   return (

@@ -1,7 +1,15 @@
 // ─── WrappedDeck — splash host + paging story deck ───
 
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { FlatList, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import {
+  FlatList,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { router } from 'expo-router'
@@ -174,7 +182,12 @@ export default function WrappedDeck({ stats, onClose }: WrappedDeckProps) {
         renderItem={({ item, index: idx }) => (
           <View style={{ width }}>
             <SlideShell key={`${item}-${idx === index}`} active={idx === index}>
-              {renderSlide(item)}
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={styles.slideScrollContent}
+              >
+                {renderSlide(item)}
+              </ScrollView>
             </SlideShell>
           </View>
         )}
@@ -253,6 +266,10 @@ const styles = StyleSheet.create({
   },
   list: {
     flex: 1,
+  },
+  slideScrollContent: {
+    flexGrow: 1,
+    paddingVertical: 16,
   },
   controls: {
     flexDirection: 'row',

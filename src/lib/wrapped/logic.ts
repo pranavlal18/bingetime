@@ -55,7 +55,7 @@ export function getPersona(stats: WrappedStats): PersonaResult {
   // inflates streak/weekend signals — skip those rules when unreliable.
   const signalsReliable = signals.timestamps_distinct_ratio >= 0.5
 
-  if (signals.biggest_day && signals.biggest_day.seconds >= 8 * 3600) {
+  if (signalsReliable && signals.biggest_day && signals.biggest_day.seconds >= 8 * 3600) {
     return {
       title: 'The Marathoner',
       proof: `One day held ${formatDuration(signals.biggest_day.seconds).label}`,
