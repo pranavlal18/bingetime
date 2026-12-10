@@ -1,14 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Alert,
-  Keyboard,
-  KeyboardAvoidingView,
-  Modal,
   View,
   Text,
   TextInput,
   ScrollView,
   Pressable,
+  RefreshControl,
   ActivityIndicator,
   StyleSheet,
 } from 'react-native'
@@ -18,6 +16,7 @@ import { Image } from 'expo-image'
 import { Ionicons } from '@expo/vector-icons'
 import Toast from 'react-native-toast-message'
 import { useTheme } from '@/contexts/ThemeContext'
+import { OverlaySheet } from '@/components/ui/OverlaySheet'
 import { useAuth } from '@/contexts/AuthContext'
 import { getImageUrl } from '@/lib/tmdb'
 import { useFriendships } from '@/lib/queries/friends'
@@ -31,6 +30,7 @@ import {
   useSharedListMessages,
   useToggleSharedListVote,
 } from '@/lib/queries/sharedLists'
+import { useKeyboardOverlap } from '@/hooks/useKeyboardOverlap'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
 
 function formatMessageTime(iso: string): string {
@@ -49,12 +49,21 @@ export default function SharedListDetailScreen() {
   const { user } = useAuth()
   const insets = useSafeAreaInsets()
 
-  const { data, isLoading } = useSharedListDetail(id ?? '')
+  const { data, isLoading, refetch: refetchDetail } = useSharedListDetail(id ?? '')
   const {
     data: messages = [],
     isLoading: messagesLoading,
     isError: messagesError,
+    error: messagesErrorObj,
+    refetch: refetchMessages,
   } = useSharedListMessages(id ?? '')
+  const [refreshing, setRefreshing] = useState(false)
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true)
+    await Promise.allSettled([refetchDetail(), refetchMessages()])
+    setRefreshing(false)
+  }, [refetchDetail, refetchMessages])
   const { data: friendships } = useFriendships()
   const addMember = useAddSharedListMember()
   const toggleVote = useToggleSharedListVote()
@@ -65,17 +74,15 @@ export default function SharedListDetailScreen() {
 
   const [showInvite, setShowInvite] = useState(false)
   const [draft, setDraft] = useState('')
-  const [keyboardOpen, setKeyboardOpen] = useState(false)
+  const { keyboardOpen, overlap, onLayout } = useKeyboardOverlap(true)
   const scrollRef = useRef<ScrollView>(null)
 
   useEffect(() => {
-    const showSub = Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true))
-    const hideSub = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false))
-    return () => {
-      showSub.remove()
-      hideSub.remove()
+    if (keyboardOpen) {
+      const t = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100)
+      return () => clearTimeout(t)
     }
-  }, [])
+  }, [keyboardOpen])
 
   const handleSendMessage = async () => {
     if (!id) return
@@ -136,11 +143,14 @@ export default function SharedListDetailScreen() {
         {
           text: 'Open',
           onPress: () =>
-            router.push(
-              winner.media_type === 'show'
-                ? (`/show/${winner.tmdb_id}` as any)
-                : (`/movie/${winner.tmdb_id}` as any)
-            ),
+            router.push({
+              pathname: winner.media_type === 'show' ? '/show/[id]' : '/movie/[id]',
+              params: {
+                id: String(winner.tmdb_id),
+                title: winner.title,
+                poster: winner.poster_path ?? '',
+              },
+            } as any),
         },
       ]
     )
@@ -170,9 +180,12 @@ export default function SharedListDetailScreen() {
   }
 
   return (
-    <KeyboardAvoidingView
-      style={[styles.container, { backgroundColor: colors.background }]}
-      behavior="padding"
+    <View
+      onLayout={onLayout}
+      style={[
+        styles.container,
+        { backgroundColor: colors.background, paddingBottom: overlap },
+      ]}
     >
       <Stack.Screen options={{ headerShown: false }} />
 
@@ -208,6 +221,14 @@ export default function SharedListDetailScreen() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ padding: 20, paddingBottom: 24, gap: 16 }}
           showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={colors.primary}
+              colors={[colors.primary]}
+            />
+          }
         >
           {list?.description ? (
             <Text style={[styles.desc, { color: colors.onSurfaceVariant }]}>
@@ -371,7 +392,7 @@ export default function SharedListDetailScreen() {
                 ]}
               >
                 <Text style={[styles.chatEmptyText, { color: colors.onSurfaceVariant }]}>
-                  Discussion is unavailable right now.
+                  Discussion unavailable: {messagesErrorObj instanceof Error ? messagesErrorObj.message : 'Run migration 00024 in Supabase SQL Editor.'}
                 </Text>
               </View>
             ) : messages.length === 0 ? (
@@ -501,58 +522,47 @@ export default function SharedListDetailScreen() {
         </View>
       )}
 
-      {/* Invite Friend Modal */}
-      <Modal
-        visible={showInvite}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setShowInvite(false)}
-      >
-        <Pressable style={styles.backdrop} onPress={() => setShowInvite(false)}>
-          <Pressable
-            style={[styles.sheet, { backgroundColor: colors.surfaceContainer }]}
-            onPress={(e) => e.stopPropagation()}
-          >
-            <View style={styles.handle} />
-            <Text style={[styles.sheetTitle, { color: colors.onSurface }]}>
-              Invite friend to list
+      {/* Invite Friend Sheet */}
+      <OverlaySheet visible={showInvite} onClose={() => setShowInvite(false)} maxHeight="75%">
+        <Text style={[styles.sheetTitle, { color: colors.onSurface }]}>
+          Invite friend to list
+        </Text>
+        <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
+          {invitableFriends.length === 0 ? (
+            <Text style={{ color: colors.onSurfaceVariant, paddingVertical: 18 }}>
+              All of your accepted friends are already on this list (or add friends first).
             </Text>
-            {invitableFriends.length === 0 ? (
-              <Text style={{ color: colors.onSurfaceVariant, paddingVertical: 18 }}>
-                All of your accepted friends are already on this list (or add friends first).
-              </Text>
-            ) : (
-              invitableFriends.map((f) => (
-                <Pressable
-                  key={f.id}
-                  onPress={async () => {
-                    hapticSuccess()
-                    try {
-                      await addMember.mutateAsync({ listId: id!, userId: f.friend.id })
-                      Toast.show({ type: 'success', text1: `Added @${f.friend.username}` })
-                      setShowInvite(false)
-                    } catch (err) {
-                      Toast.show({
-                        type: 'error',
-                        text1: 'Could not add member',
-                        text2: err instanceof Error ? err.message : 'Try again.',
-                      })
-                    }
-                  }}
-                  style={styles.inviteRow}
-                >
-                  <Text style={[styles.inviteName, { color: colors.onSurface }]}>
-                    {f.friend.display_name || f.friend.username}{' '}
-                    <Text style={{ color: colors.onSurfaceVariant }}>@{f.friend.username}</Text>
-                  </Text>
-                  <Ionicons name="add-circle" size={22} color={colors.primary} />
-                </Pressable>
-              ))
-            )}
-          </Pressable>
-        </Pressable>
-      </Modal>
-    </KeyboardAvoidingView>
+          ) : (
+            invitableFriends.map((f) => (
+              <Pressable
+                key={f.id}
+                onPress={async () => {
+                  hapticSuccess()
+                  try {
+                    await addMember.mutateAsync({ listId: id!, userId: f.friend.id })
+                    Toast.show({ type: 'success', text1: `Added @${f.friend.username}` })
+                    setShowInvite(false)
+                  } catch (err) {
+                    Toast.show({
+                      type: 'error',
+                      text1: 'Could not add member',
+                      text2: err instanceof Error ? err.message : 'Try again.',
+                    })
+                  }
+                }}
+                style={styles.inviteRow}
+              >
+                <Text style={[styles.inviteName, { color: colors.onSurface }]}>
+                  {f.friend.display_name || f.friend.username}{' '}
+                  <Text style={{ color: colors.onSurfaceVariant }}>@{f.friend.username}</Text>
+                </Text>
+                <Ionicons name="add-circle" size={22} color={colors.primary} />
+              </Pressable>
+            ))
+          )}
+        </ScrollView>
+      </OverlaySheet>
+    </View>
   )
 }
 
@@ -620,26 +630,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   voteCount: { fontFamily: 'Inter', fontSize: 13, fontWeight: '700' },
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-    gap: 10,
-  },
-  handle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    alignSelf: 'center',
-    marginBottom: 4,
-  },
-  sheetTitle: { fontFamily: 'Inter', fontSize: 18, fontWeight: '700', marginBottom: 4 },
+  sheetTitle: { fontFamily: 'Inter', fontSize: 18, fontWeight: '700', marginBottom: 8 },
   inviteRow: {
     flexDirection: 'row',
     alignItems: 'center',

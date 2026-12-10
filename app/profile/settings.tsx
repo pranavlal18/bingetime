@@ -31,6 +31,7 @@ import {
   getActiveNativeAppIconKey,
 } from '@/utils/appIcons'
 import { useMyProfile, useUpdateMyProfile } from '@/lib/queries/friends'
+import { useKeyboardOverlap } from '@/hooks/useKeyboardOverlap'
 import {
   requestNotificationPermissions,
   cancelAllReminders,
@@ -258,6 +259,7 @@ export default function SettingsPage() {
   const { user, signOut } = useAuth()
   const { data: myProfile } = useMyProfile()
   const updateMyProfile = useUpdateMyProfile()
+  const { overlap, onLayout } = useKeyboardOverlap(true)
 
   // Store bindings — view modes share fields with the pages' grid/list icons
   const notificationsEnabled = useAppStore((s) => s.notificationsEnabled)
@@ -558,7 +560,7 @@ export default function SettingsPage() {
   )
 
   return (
-    <View style={styles.container}>
+    <View onLayout={onLayout} style={[styles.container, { paddingBottom: overlap }]}>
       <Stack.Screen options={{ headerShown: false }} />
 
       {/* Header */}
@@ -577,7 +579,11 @@ export default function SettingsPage() {
         <Text style={styles.headerTitle}>Settings</Text>
       </View>
 
-      <ScrollView contentContainerStyle={{ paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={{ paddingBottom: 40 }}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
         {/* ── Appearance ── */}
         <Text style={styles.sectionLabel}>Appearance</Text>
         <View style={styles.card}>

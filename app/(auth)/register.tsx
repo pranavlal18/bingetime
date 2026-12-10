@@ -6,8 +6,6 @@ import {
   Pressable,
   StyleSheet,
   ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
   ScrollView,
   Alert,
 } from 'react-native'
@@ -18,6 +16,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useAppStore } from '@/stores/appStore'
 import { typography, spacing, borderRadius } from '@/theme'
 import { useTheme } from '@/contexts/ThemeContext'
+import { useKeyboardOverlap } from '@/hooks/useKeyboardOverlap'
 
 export default function RegisterScreen() {
   const { colors } = useTheme()
@@ -176,6 +175,7 @@ export default function RegisterScreen() {
 }), [colors])
   const { signUp, loading: authLoading } = useAuth()
   const setOnboardingPending = useAppStore((s) => s.setOnboardingPending)
+  const { overlap, onLayout } = useKeyboardOverlap(true)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -217,12 +217,15 @@ export default function RegisterScreen() {
   }
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={styles.container}
-      keyboardVerticalOffset={80}
+    <View
+      onLayout={onLayout}
+      style={[styles.container, { paddingBottom: overlap }]}
     >
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
         <View style={styles.logoContainer}>
           <View style={styles.logo}>
             <Image
@@ -322,7 +325,7 @@ export default function RegisterScreen() {
           </Pressable>
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </View>
   )
 }
 

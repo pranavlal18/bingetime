@@ -1,18 +1,18 @@
 import { memo, useState } from 'react'
 import {
-  Modal,
+  Keyboard,
   View,
   Text,
   Pressable,
   TextInput,
   ScrollView,
-  KeyboardAvoidingView,
   ActivityIndicator,
   StyleSheet,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import Toast from 'react-native-toast-message'
 import { useTheme } from '@/contexts/ThemeContext'
+import { OverlaySheet } from '@/components/ui/OverlaySheet'
 import { useFriendships, useSendRecommendation } from '@/lib/queries/friends'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
 
@@ -39,6 +39,11 @@ export const RecommendModal = memo(function RecommendModal({
 
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [note, setNote] = useState('')
+
+  const handleClose = () => {
+    Keyboard.dismiss()
+    onClose()
+  }
 
   const accepted = (friendships ?? []).filter((f) => f.direction === 'accepted')
 
@@ -79,35 +84,25 @@ export const RecommendModal = memo(function RecommendModal({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <KeyboardAvoidingView
-          behavior="padding"
-          style={styles.keyboardAvoid}
-        >
-          <Pressable
-            style={[styles.sheet, { backgroundColor: colors.surfaceContainer }]}
-            onPress={(e) => e.stopPropagation()}
-          >
-          <View style={styles.handle} />
-          <View style={styles.header}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.title, { color: colors.onSurface }]} numberOfLines={1}>
-                Recommend "{title}"
-              </Text>
-              <Text style={[styles.subtitle, { color: colors.onSurfaceVariant }]}>
-                Pick friends to send this {mediaType} to
-              </Text>
-            </View>
-            <Pressable onPress={onClose} hitSlop={8}>
-              <Ionicons name="close" size={22} color={colors.onSurfaceVariant} />
-            </Pressable>
-          </View>
+    <OverlaySheet visible={visible} onClose={handleClose} maxHeight="88%">
+      <View style={styles.header}>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.title, { color: colors.onSurface }]} numberOfLines={1}>
+            Recommend "{title}"
+          </Text>
+          <Text style={[styles.subtitle, { color: colors.onSurfaceVariant }]}>
+            Pick friends to send this {mediaType} to
+          </Text>
+        </View>
+        <Pressable onPress={handleClose} hitSlop={8}>
+          <Ionicons name="close" size={22} color={colors.onSurfaceVariant} />
+        </Pressable>
+      </View>
 
-          <TextInput
-            value={note}
-            onChangeText={setNote}
-            placeholder="Add a quick note (optional, e.g. 'Watch past ep 2!')"
+      <TextInput
+        value={note}
+        onChangeText={setNote}
+        placeholder="Add a quick note (optional, e.g. 'Watch past ep 2!')"
             placeholderTextColor={colors.outline}
             maxLength={200}
             style={[
@@ -200,37 +195,11 @@ export const RecommendModal = memo(function RecommendModal({
               </Text>
             )}
           </Pressable>
-        </Pressable>
-        </KeyboardAvoidingView>
-      </Pressable>
-    </Modal>
+    </OverlaySheet>
   )
 })
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    justifyContent: 'flex-end',
-  },
-  keyboardAvoid: {
-    width: '100%',
-    maxHeight: '88%',
-  },
-  sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-    maxHeight: '100%',
-  },
-  handle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    alignSelf: 'center',
-    marginBottom: 14,
-  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

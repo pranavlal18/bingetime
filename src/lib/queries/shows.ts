@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { getImageUrl, getShowBasicDetails } from '@/lib/tmdb'
 import { useAuth } from '@/contexts/AuthContext'
 import { showKeys, episodeKeys, profileKeys } from './keys'
-import { type ShowWithUserData, type NextAirEpisode } from '@/types'
+import { type ShowWithUserData, type NextAirEpisode, type Show } from '@/types'
 import Toast from 'react-native-toast-message'
 
 export type { ShowWithUserData, NextAirEpisode }
@@ -224,13 +224,12 @@ async function fetchShow(
     query = query.eq('tmdb_id', numId)
   }
 
-  const { data, error } = await query.single()
+  const { data, error } = await query.limit(1).maybeSingle()
 
   if (error) {
-    // PGRST116 = not found — return null for TMDB fallback
-    if (error.code === 'PGRST116') return null
     throw new Error(`Failed to fetch show: ${error.message}`)
   }
+  if (!data) return null
 
   // ── Sync episodes_seen ──
   // Uses Math.max to NEVER decrease the counter.
@@ -288,6 +287,36 @@ export function useShow(id: string) {
     queryFn: () => fetchShow(id, user?.id ?? '', queryClient),
     staleTime: 1000 * 60 * 2,
     enabled: !!user && !!id,
+  })
+}
+
+/** Read-only fallback from the shared `shows` catalog when not yet in user's library */
+async function fetchSharedCatalogShow(id: string): Promise<Show | null> {
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+  let query = supabase
+    .from('shows')
+    .select('id, tmdb_id, tvdb_id, name, status, poster_path, total_episodes, last_air_date, average_runtime, genres')
+
+  if (isUuid) {
+    query = query.eq('id', id)
+  } else {
+    const numId = parseInt(id, 10)
+    if (isNaN(numId)) return null
+    query = query.eq('tmdb_id', numId)
+  }
+
+  const { data, error } = await query.limit(1).maybeSingle()
+  if (error || !data) return null
+  return data as Show
+}
+
+export function useSharedCatalogShow(id: string, enabled = true) {
+  const { user } = useAuth()
+  return useQuery({
+    queryKey: ['shows', 'catalog', id],
+    queryFn: () => fetchSharedCatalogShow(id),
+    staleTime: 1000 * 60 * 10,
+    enabled: !!user && !!id && enabled,
   })
 }
 

@@ -23,6 +23,7 @@ import {
   useMyProfile,
 } from '@/lib/queries/friends'
 import { useWatchNightRoom, type SwipeCandidate } from '@/hooks/useWatchNightRoom'
+import { useKeyboardOverlap } from '@/hooks/useKeyboardOverlap'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
 
 function makeRoomCode() {
@@ -38,6 +39,7 @@ export default function WatchNightScreen() {
   const { colors } = useTheme()
   const { user } = useAuth()
   const insets = useSafeAreaInsets()
+  const { overlap, onLayout } = useKeyboardOverlap(true)
   const { code } = useLocalSearchParams<{ code?: string }>()
 
   const { data: myProfile } = useMyProfile()
@@ -199,7 +201,10 @@ export default function WatchNightScreen() {
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View
+      onLayout={onLayout}
+      style={[styles.container, { backgroundColor: colors.background, paddingBottom: overlap }]}
+    >
       <Stack.Screen options={{ headerShown: false }} />
 
       <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
@@ -246,6 +251,7 @@ export default function WatchNightScreen() {
       <ScrollView
         contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 40, gap: 16 }}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         {mode === 'overlap' ? (
           <>
@@ -330,11 +336,14 @@ export default function WatchNightScreen() {
                         key={`${item.media_type}-${item.tmdb_id}`}
                         onPress={() => {
                           hapticLight()
-                          router.push(
-                            item.media_type === 'show'
-                              ? (`/show/${item.tmdb_id}` as any)
-                              : (`/movie/${item.tmdb_id}` as any)
-                          )
+                          router.push({
+                            pathname: item.media_type === 'show' ? '/show/[id]' : '/movie/[id]',
+                            params: {
+                              id: String(item.tmdb_id),
+                              title: item.title,
+                              poster: item.poster_path ?? '',
+                            },
+                          } as any)
                         }}
                         style={[
                           styles.overlapCard,
@@ -518,11 +527,14 @@ export default function WatchNightScreen() {
                     <Pressable
                       onPress={() => {
                         const c = room.matchedCard!
-                        router.push(
-                          c.media_type === 'show'
-                            ? (`/show/${c.tmdb_id}` as any)
-                            : (`/movie/${c.tmdb_id}` as any)
-                        )
+                        router.push({
+                          pathname: c.media_type === 'show' ? '/show/[id]' : '/movie/[id]',
+                          params: {
+                            id: String(c.tmdb_id),
+                            title: c.title,
+                            poster: c.poster_path ?? '',
+                          },
+                        } as any)
                       }}
                       style={[styles.ctaBtn, { backgroundColor: colors.primary, width: '100%' }]}
                     >

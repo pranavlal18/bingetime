@@ -16,7 +16,13 @@ import { Image } from 'expo-image'
 import { Ionicons } from '@expo/vector-icons'
 import { LinearGradient } from 'expo-linear-gradient'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
-import { useShow, useMarkWatched, useToggleFavorite, useUpdateShowRuntime } from '@/lib/queries/shows'
+import {
+  useShow,
+  useSharedCatalogShow,
+  useMarkWatched,
+  useToggleFavorite,
+  useUpdateShowRuntime,
+} from '@/lib/queries/shows'
 import { useSeasonEpisodes, useToggleEpisodeWatched, useBatchMarkWatched } from '@/lib/queries/episodes'
 import { getShowDetails, getImageUrl } from '@/lib/tmdb'
 import { useQuery } from '@tanstack/react-query'
@@ -590,12 +596,14 @@ export default function ShowDetailScreen() {
 
   // ── Data ──
   const { data: show, isLoading, error, refetch } = useShow(rawId)
+  const { data: catalogShow } = useSharedCatalogShow(rawId, !show && !isLoading)
   const markWatchedMutation = useMarkWatched()
   const toggleFavoriteMutation = useToggleFavorite()
   const updateShowRuntimeMutation = useUpdateShowRuntime()
 
-  // Resolve TMDb ID — either from the DB record or directly from the param
-  const resolvedTmdbId = show?.tmdb_id ?? (isTmdbIdParam ? parseInt(rawId, 10) : null)
+  // Resolve TMDb ID — either from user library, shared catalog, or URL param
+  const resolvedTmdbId =
+    show?.tmdb_id ?? catalogShow?.tmdb_id ?? (isTmdbIdParam ? parseInt(rawId, 10) : null)
 
   const {
     data: tmdbDetails,
@@ -607,7 +615,7 @@ export default function ShowDetailScreen() {
     queryFn: () => getShowDetails(resolvedTmdbId!),
     enabled: !!resolvedTmdbId,
     staleTime: 1000 * 60 * 60,
-    retry: 1,
+    retry: 2,
   })
 
   const { data: credits, isLoading: castLoading, refetch: refetchCredits } = useTitleCredits(
@@ -641,15 +649,19 @@ export default function ShowDetailScreen() {
 
   // ── Derived ──
   const posterUrl = getImageUrl(show?.poster_path ?? null, 'w342')
+  const catalogPosterUrl = getImageUrl(catalogShow?.poster_path ?? null, 'w342')
   const tmdbPosterUrl = tmdbDetails ? getImageUrl(tmdbDetails.poster_path ?? null, 'w342') : null
   const paramPosterUrl = fallbackPoster ? getImageUrl(fallbackPoster, 'w342') : null
-  const displayPoster = posterUrl || tmdbPosterUrl || paramPosterUrl
+  const displayPoster = posterUrl || catalogPosterUrl || tmdbPosterUrl || paramPosterUrl
   const backdropUrl = tmdbDetails?.backdrop_path
     ? getImageUrl(tmdbDetails.backdrop_path, 'w780')
     : null
 
-  const displayName = show?.name || tmdbDetails?.name || fallbackTitle || 'Unknown'
-  const year = show?.last_air_date?.slice(0, 4) || tmdbDetails?.last_air_date?.slice(0, 4)
+  const displayName = show?.name || catalogShow?.name || tmdbDetails?.name || fallbackTitle || 'Unknown'
+  const year =
+    show?.last_air_date?.slice(0, 4) ||
+    catalogShow?.last_air_date?.slice(0, 4) ||
+    tmdbDetails?.last_air_date?.slice(0, 4)
   const totalEpisodes = show?.total_episodes ?? null
   const episodesSeen = Math.min(show?.episodes_seen ?? 0, totalEpisodes ?? Infinity)
   const progress = totalEpisodes && totalEpisodes > 0
@@ -668,7 +680,7 @@ export default function ShowDetailScreen() {
   const seasons = tmdbDetails?.seasons?.filter((s) => s.season_number > 0) || []
 
   // Use database average_runtime if available, otherwise fall back to TMDb
-  const averageRuntime = show?.average_runtime ?? tmdbAverageRuntime
+  const averageRuntime = show?.average_runtime ?? catalogShow?.average_runtime ?? tmdbAverageRuntime
 
   const statusLabel = isFinished
     ? 'Finished'
@@ -802,7 +814,7 @@ export default function ShowDetailScreen() {
   }, [])
 
   // ── Loading ──
-  const hasFallbackPreview = Boolean(fallbackTitle || fallbackPoster)
+  const hasFallbackPreview = Boolean(fallbackTitle || fallbackPoster || catalogShow)
   const isFallbackLoading = !show && !isLoading && isTmdbIdParam && tmdbLoading && !hasFallbackPreview
   if (isLoading || isFallbackLoading) {
     return (
@@ -932,7 +944,13 @@ export default function ShowDetailScreen() {
                 tmdbId={resolvedTmdbId}
                 mediaType="tv"
                 title={displayName}
-                posterPath={show?.poster_path || tmdbDetails?.poster_path || fallbackPoster || null}
+                posterPath={
+                  show?.poster_path ||
+                  catalogShow?.poster_path ||
+                  tmdbDetails?.poster_path ||
+                  fallbackPoster ||
+                  null
+                }
                 year={year ?? null}
                 inLibrary={show?.is_watchlist ?? false}
                 libraryId={show?.id}
@@ -974,7 +992,13 @@ export default function ShowDetailScreen() {
                 tmdbId={resolvedTmdbId}
                 mediaType="show"
                 title={displayName}
-                posterPath={show?.poster_path ?? tmdbDetails?.poster_path ?? null}
+                posterPath={
+                  show?.poster_path ??
+                  catalogShow?.poster_path ??
+                  tmdbDetails?.poster_path ??
+                  fallbackPoster ??
+                  null
+                }
               />
 
               {/* Synopsis */}

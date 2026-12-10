@@ -28,6 +28,7 @@ import { useOnboardingSuggestions } from '@/lib/queries/onboarding'
 import { addShowToLibrary, addMovieToLibrary } from '@/lib/queries/discover'
 import { upcomingKeys } from '@/lib/queries/upcoming'
 import { useMyProfile, useUpdateMyProfile } from '@/lib/queries/friends'
+import { useKeyboardOverlap } from '@/hooks/useKeyboardOverlap'
 import type { DiscoverResult } from '@/lib/queries/discover'
 
 const SCREEN_WIDTH = Dimensions.get('window').width
@@ -68,6 +69,7 @@ export default function OnboardingScreen() {
   const updateMyProfile = useUpdateMyProfile()
 
   const [step, setStep] = useState<0 | 1 | 2>(0)
+  const { keyboardOpen, overlap, onLayout } = useKeyboardOverlap(step === 0)
   const [usernameDraft, setUsernameDraft] = useState('')
   const [displayNameDraft, setDisplayNameDraft] = useState('')
   const [tvGenreIds, setTvGenreIds] = useState<Set<number>>(new Set())
@@ -320,7 +322,16 @@ export default function OnboardingScreen() {
   }
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom + 12 }]}>
+    <View
+      onLayout={onLayout}
+      style={[
+        styles.container,
+        {
+          paddingTop: insets.top,
+          paddingBottom: keyboardOpen ? overlap : insets.bottom + 12,
+        },
+      ]}
+    >
       {/* Top bar */}
       <View style={styles.topBar}>
         {step > 0 ? (
@@ -342,6 +353,7 @@ export default function OnboardingScreen() {
           style={{ flex: 1 }}
           contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24, flexGrow: 1 }}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
           {/* Hero */}
           <View style={{ alignItems: 'center', marginTop: 8, marginBottom: 24 }}>

@@ -1,13 +1,14 @@
 // ─── Episode Detail Modal — full detail bottom-sheet ───
 
 import { useCallback, useMemo } from 'react'
-import { View, Text, Pressable, Modal, StyleSheet, Dimensions, ScrollView } from 'react-native'
+import { View, Text, Pressable, StyleSheet, Dimensions, ScrollView, Keyboard } from 'react-native'
 import { Image } from 'expo-image'
 import { Ionicons } from '@expo/vector-icons'
 import { LinearGradient } from 'expo-linear-gradient'
 import { getImageUrl } from '@/lib/tmdb'
 import { typography, spacing, borderRadius } from '@/theme'
 import { useTheme } from '@/contexts/ThemeContext'
+import { OverlaySheet } from '@/components/ui/OverlaySheet'
 import { FriendEpisodeNotes } from '@/components/episodes/FriendEpisodeNotes'
 import type { EpisodeWithStatus } from '@/lib/queries/episodes'
 
@@ -37,24 +38,10 @@ export default function EpisodeDetailModal({
   isPending,
   isAired,
 }: EpisodeDetailModalProps) {
-  if (!episode) return null
-
   const { colors } = useTheme()
   const styles = useMemo(() => StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-  },
-  sheet: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    maxHeight: '80%',
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: borderRadius.xl,
-    borderTopRightRadius: borderRadius.xl,
-    overflow: 'hidden',
+  sheetInner: {
+    maxHeight: '100%',
   },
   indicator: {
     width: 36,
@@ -195,26 +182,29 @@ export default function EpisodeDetailModal({
   },
 }), [colors])
 
-  const stillUrl = episode.stillPath ? getImageUrl(episode.stillPath, 'w500') : null
-
   const handleToggle = useCallback(() => {
-    onToggleWatched(episode)
+    if (episode) onToggleWatched(episode)
   }, [episode, onToggleWatched])
 
-  return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-    >
-      {/* Backdrop — tap to dismiss */}
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <View />
-      </Pressable>
+  const handleClose = useCallback(() => {
+    Keyboard.dismiss()
+    onClose()
+  }, [onClose])
 
-      {/* Sheet */}
-      <View style={styles.sheet}>
+  if (!episode) return null
+
+  const stillUrl = episode.stillPath ? getImageUrl(episode.stillPath, 'w500') : null
+
+  return (
+    <OverlaySheet
+      visible={visible}
+      onClose={handleClose}
+      maxHeight="85%"
+      backgroundColor={colors.surface}
+      showHandle={false}
+      noPadding
+    >
+      <View style={styles.sheetInner}>
         {/* Drag indicator */}
         <View style={styles.indicator} />
 
@@ -222,6 +212,7 @@ export default function EpisodeDetailModal({
           style={styles.sheetScroll}
           contentContainerStyle={styles.sheetContent}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
           bounces={false}
         >
           {/* Still image or gradient placeholder */}
@@ -332,6 +323,6 @@ export default function EpisodeDetailModal({
           </View>
         ) : null}
       </View>
-    </Modal>
+    </OverlaySheet>
   )
 }

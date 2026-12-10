@@ -20,6 +20,7 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
 import {
   useMovie,
+  useSharedCatalogMovie,
   useSetMovieWatchMedium,
   useToggleMovieWatched,
   useToggleMovieFavorite,
@@ -418,14 +419,16 @@ export default function MovieDetailScreen() {
   const isTmdbIdParam = /^\d+$/.test(rawId)
 
   const { data: movie, isLoading, error, refetch } = useMovie(rawId)
+  const { data: catalogMovie } = useSharedCatalogMovie(rawId, !movie && !isLoading)
   const toggleWatchedMutation = useToggleMovieWatched()
   const setWatchMediumMutation = useSetMovieWatchMedium()
   const toggleFavoriteMutation = useToggleMovieFavorite()
   const [showVenuePrompt, setShowVenuePrompt] = useState(false)
   const autoHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // Resolve TMDb ID — either from the DB record or directly from the param
-  const resolvedTmdbId = movie?.tmdb_id ?? (isTmdbIdParam ? parseInt(rawId, 10) : null)
+  // Resolve TMDb ID — either from user library, shared catalog, or URL param
+  const resolvedTmdbId =
+    movie?.tmdb_id ?? catalogMovie?.tmdb_id ?? (isTmdbIdParam ? parseInt(rawId, 10) : null)
 
   const {
     data: tmdbDetails,
@@ -437,7 +440,7 @@ export default function MovieDetailScreen() {
     queryFn: () => getMovieDetails(resolvedTmdbId!),
     enabled: !!resolvedTmdbId,
     staleTime: 1000 * 60 * 60,
-    retry: 1,
+    retry: 2,
   })
 
   const { data: credits, isLoading: castLoading, refetch: refetchCredits } = useTitleCredits(
@@ -447,15 +450,21 @@ export default function MovieDetailScreen() {
 
   const backdropUrl = tmdbDetails ? getImageUrl(tmdbDetails.backdrop_path ?? null, 'w780') : null
   const posterUrl = getImageUrl(movie?.poster_path ?? null, 'w342')
+  const catalogPosterUrl = getImageUrl(catalogMovie?.poster_path ?? null, 'w342')
   const tmdbPosterUrl = tmdbDetails ? getImageUrl(tmdbDetails.poster_path ?? null, 'w342') : null
   const paramPosterUrl = fallbackPoster ? getImageUrl(fallbackPoster, 'w342') : null
-  const displayPoster = posterUrl || tmdbPosterUrl || paramPosterUrl
+  const displayPoster = posterUrl || catalogPosterUrl || tmdbPosterUrl || paramPosterUrl
 
-  const year = movie?.release_date?.slice(0, 4) || tmdbDetails?.release_date?.slice(0, 4) || null
-  const runtimeMinutes = movie?.runtime
-    ? movie.runtime > 600
-      ? Math.round(movie.runtime / 60)
-      : movie.runtime
+  const year =
+    movie?.release_date?.slice(0, 4) ||
+    catalogMovie?.release_date?.slice(0, 4) ||
+    tmdbDetails?.release_date?.slice(0, 4) ||
+    null
+  const dbRuntime = movie?.runtime ?? catalogMovie?.runtime ?? null
+  const runtimeMinutes = dbRuntime
+    ? dbRuntime > 600
+      ? Math.round(dbRuntime / 60)
+      : dbRuntime
     : tmdbDetails?.runtime ?? null
   const runtimeDisplay = runtimeMinutes
     ? `${Math.floor(runtimeMinutes / 60)}h ${runtimeMinutes % 60}m`
@@ -464,7 +473,7 @@ export default function MovieDetailScreen() {
   const watchMedium = movie?.watch_medium ?? null
   const activeVenue = WATCH_VENUE_OPTIONS.find((v) => v.key === watchMedium) ?? null
   const overview = tmdbDetails?.overview || 'No overview available.'
-  const displayTitle = movie?.title || tmdbDetails?.title || fallbackTitle || 'Unknown'
+  const displayTitle = movie?.title || catalogMovie?.title || tmdbDetails?.title || fallbackTitle || 'Unknown'
 
   useEffect(() => {
     return () => {
@@ -505,7 +514,7 @@ export default function MovieDetailScreen() {
   }, [])
 
   // ── Loading ──
-  const hasFallbackPreview = Boolean(fallbackTitle || fallbackPoster)
+  const hasFallbackPreview = Boolean(fallbackTitle || fallbackPoster || catalogMovie)
   const isFallbackLoading = !movie && !isLoading && isTmdbIdParam && tmdbLoading && !hasFallbackPreview
   if (isLoading || isFallbackLoading) {
     return (
@@ -596,7 +605,13 @@ export default function MovieDetailScreen() {
                 tmdbId={resolvedTmdbId}
                 mediaType="movie"
                 title={displayTitle}
-                posterPath={movie?.poster_path || tmdbDetails?.poster_path || fallbackPoster || null}
+                posterPath={
+                  movie?.poster_path ||
+                  catalogMovie?.poster_path ||
+                  tmdbDetails?.poster_path ||
+                  fallbackPoster ||
+                  null
+                }
                 year={year}
                 inLibrary={movie?.is_watchlist ?? false}
                 libraryId={movie?.id}
@@ -831,7 +846,13 @@ export default function MovieDetailScreen() {
             tmdbId={resolvedTmdbId}
             mediaType="movie"
             title={displayTitle}
-            posterPath={movie?.poster_path || tmdbDetails?.poster_path || fallbackPoster || null}
+            posterPath={
+              movie?.poster_path ||
+              catalogMovie?.poster_path ||
+              tmdbDetails?.poster_path ||
+              fallbackPoster ||
+              null
+            }
           />
 
           {/* ── Overview ── */}

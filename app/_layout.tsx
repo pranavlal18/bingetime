@@ -17,6 +17,7 @@ import {
   BarlowCondensed_800ExtraBold,
 } from '@expo-google-fonts/barlow-condensed'
 import { useAuth, AuthProvider } from '@/contexts/AuthContext'
+import { PortalHost, PortalProvider } from '@/contexts/PortalContext'
 import { ThemeProvider, useTheme } from '@/contexts/ThemeContext'
 import { useAppStore } from '@/stores/appStore'
 import * as SystemUI from 'expo-system-ui'
@@ -306,6 +307,7 @@ function InnerLayout() {
             options={{ animation: 'slide_from_right', gestureEnabled: false }}
           />
         </Stack>
+        <PortalHost />
         <Toast />
         {user && segments[0] === '(tabs)' ? <WrappedPrompt /> : null}
       </PersistQueryClientProvider>
@@ -373,11 +375,13 @@ export default function RootLayout() {
         {fontsLoaded ? (
           <AuthProvider>
             <ThemeProvider>
-              <ErrorBoundary>
-                {/* Inside ThemeProvider so the banner can use theme tokens */}
-                <OfflineBanner />
-                <InnerLayout />
-              </ErrorBoundary>
+              <PortalProvider>
+                <ErrorBoundary>
+                  {/* Inside ThemeProvider so the banner can use theme tokens */}
+                  <OfflineBanner />
+                  <InnerLayout />
+                </ErrorBoundary>
+              </PortalProvider>
             </ThemeProvider>
           </AuthProvider>
         ) : (

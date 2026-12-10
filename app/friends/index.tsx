@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   View,
   Text,
   ScrollView,
   Pressable,
   TextInput,
+  RefreshControl,
   ActivityIndicator,
   Share,
   StyleSheet,
@@ -25,6 +26,7 @@ import {
   useUpdateMyProfile,
 } from '@/lib/queries/friends'
 import { useSharedLists } from '@/lib/queries/sharedLists'
+import { useKeyboardOverlap } from '@/hooks/useKeyboardOverlap'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
 
 export default function FriendsScreen() {
@@ -32,11 +34,28 @@ export default function FriendsScreen() {
   const insets = useSafeAreaInsets()
   const { invite } = useLocalSearchParams<{ invite?: string }>()
 
-  const { data: myProfile, isLoading: profileLoading } = useMyProfile()
+  const { data: myProfile, isLoading: profileLoading, refetch: refetchProfile } = useMyProfile()
   const updateProfile = useUpdateMyProfile()
-  const { data: friendships, isLoading: friendsLoading } = useFriendships()
-  const { data: inbox } = useRecommendationsInbox()
-  const { data: sharedLists } = useSharedLists()
+  const {
+    data: friendships,
+    isLoading: friendsLoading,
+    refetch: refetchFriends,
+  } = useFriendships()
+  const { data: inbox, refetch: refetchInbox } = useRecommendationsInbox()
+  const { data: sharedLists, refetch: refetchLists } = useSharedLists()
+  const { overlap, onLayout } = useKeyboardOverlap(true)
+  const [refreshing, setRefreshing] = useState(false)
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true)
+    await Promise.allSettled([
+      refetchProfile(),
+      refetchFriends(),
+      refetchInbox(),
+      refetchLists(),
+    ])
+    setRefreshing(false)
+  }, [refetchProfile, refetchFriends, refetchInbox, refetchLists])
 
   const [searchQuery, setSearchQuery] = useState('')
   const [editingHandle, setEditingHandle] = useState(false)
@@ -103,7 +122,10 @@ export default function FriendsScreen() {
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View
+      onLayout={onLayout}
+      style={[styles.container, { backgroundColor: colors.background, paddingBottom: overlap }]}
+    >
       <Stack.Screen options={{ headerShown: false }} />
 
       {/* Header */}
@@ -130,6 +152,15 @@ export default function FriendsScreen() {
       <ScrollView
         contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 36, gap: 16 }}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
       >
         {/* Quick Links: Recommendations Inbox & Shared Lists */}
         <View style={styles.quickRow}>

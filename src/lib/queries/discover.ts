@@ -370,67 +370,76 @@ async function removeMovieFromLibrary(movieId: string, userId: string) {
 }
 
 export async function addShowToLibrary(item: DiscoverResult, userId: string): Promise<string> {
-  // 1. Get TVDB ID + show details (number_of_episodes, episode_run_time) from TMDb
-  const [external, details] = await Promise.all([
-    tmdb.getExternalIds(item.tmdbId, 'tv'),
-    tmdb.getShowDetails(item.tmdbId).catch((err) => {
-      if (__DEV__) console.warn(`[addShowToLibrary] getShowDetails failed for ${item.title}:`, err)
-      return null
-    }),
-  ])
-
-  // 2. Calculate average runtime from episode_run_time array (TMDb returns minutes, convert to seconds)
-  let averageRuntime: number | null = null
-  if (details?.episode_run_time && details.episode_run_time.length > 0) {
-    const sum = details.episode_run_time.reduce((acc, val) => acc + val, 0)
-    const avgMinutes = sum / details.episode_run_time.length
-    averageRuntime = Math.round(avgMinutes * 60) // convert to seconds
-    if (__DEV__) console.log(`[addShowToLibrary] ${item.title}: episode_run_time = ${details.episode_run_time}, avgRuntime = ${averageRuntime}s`)
-  } else {
-    if (__DEV__) console.warn(`[addShowToLibrary] ${item.title}: NO episode_run_time data from TMDb`)
-  }
-
-  // 3. Upsert show record (tvdb_id is unique NOT NULL)
-  const showGenres =
-    details?.genres && details.genres.length > 0 ? details.genres.map((g) => g.name) : null
-  const primaryNetwork = tmdb.normalizePlatformName(details?.networks?.[0]?.name)
-  if (__DEV__) console.log('🔍 [addShowToLibrary] Upserting show:', { tmdbId: item.tmdbId, tvdbId: external.tvdb_id, title: item.title, totalEps: details?.number_of_episodes, averageRuntime, primaryNetwork })
-  const baseShowPayload = {
-    tmdb_id: item.tmdbId,
-    tvdb_id: external.tvdb_id ?? item.tmdbId, // fallback to tmdb_id if no tvdb_id
-    name: item.title,
-    poster_path: item.poster_path,
-    last_air_date: item.year ? `${item.year}-01-01` : null,
-    total_episodes: details?.number_of_episodes ?? null,
-    average_runtime: averageRuntime,
-    status: details?.status ?? null, // Save TMDb status for Upcoming filtering
-    ...(showGenres ? { genres: showGenres } : {}),
-  }
-  const upsertPayload: Record<string, unknown> = primaryNetwork
-    ? { ...baseShowPayload, primary_network: primaryNetwork }
-    : baseShowPayload
-  let { data: show, error: showError } = await supabase
+  // 0. Check if another user/friend already cached this TMDb show in the shared catalog
+  const { data: existingShow } = await supabase
     .from('shows')
-    .upsert(upsertPayload as any, { onConflict: 'tvdb_id' })
     .select('id')
-    .single()
+    .eq('tmdb_id', item.tmdbId)
+    .limit(1)
+    .maybeSingle()
 
-  if (showError && (showError.code === '42703' || showError.message.includes('primary_network'))) {
-    const retry = await supabase
+  let showId: string | undefined = existingShow?.id
+
+  if (!showId) {
+    // 1. Get TVDB ID + show details (number_of_episodes, episode_run_time) from TMDb
+    const [external, details] = await Promise.all([
+      tmdb.getExternalIds(item.tmdbId, 'tv').catch(() => ({ tvdb_id: null })),
+      tmdb.getShowDetails(item.tmdbId).catch((err) => {
+        if (__DEV__) console.warn(`[addShowToLibrary] getShowDetails failed for ${item.title}:`, err)
+        return null
+      }),
+    ])
+
+    // 2. Calculate average runtime from episode_run_time array (TMDb returns minutes, convert to seconds)
+    let averageRuntime: number | null = null
+    if (details?.episode_run_time && details.episode_run_time.length > 0) {
+      const sum = details.episode_run_time.reduce((acc, val) => acc + val, 0)
+      const avgMinutes = sum / details.episode_run_time.length
+      averageRuntime = Math.round(avgMinutes * 60) // convert to seconds
+    }
+
+    // 3. Upsert show record (tvdb_id is unique NOT NULL)
+    const showGenres =
+      details?.genres && details.genres.length > 0 ? details.genres.map((g) => g.name) : null
+    const primaryNetwork = tmdb.normalizePlatformName(details?.networks?.[0]?.name)
+    const baseShowPayload = {
+      tmdb_id: item.tmdbId,
+      tvdb_id: external.tvdb_id ?? item.tmdbId, // fallback to tmdb_id if no tvdb_id
+      name: item.title,
+      poster_path: item.poster_path,
+      last_air_date: item.year ? `${item.year}-01-01` : null,
+      total_episodes: details?.number_of_episodes ?? null,
+      average_runtime: averageRuntime,
+      status: details?.status ?? null, // Save TMDb status for Upcoming filtering
+      ...(showGenres ? { genres: showGenres } : {}),
+    }
+    const upsertPayload: Record<string, unknown> = primaryNetwork
+      ? { ...baseShowPayload, primary_network: primaryNetwork }
+      : baseShowPayload
+    let { data: show, error: showError } = await supabase
       .from('shows')
-      .upsert(baseShowPayload, { onConflict: 'tvdb_id' })
+      .upsert(upsertPayload as any, { onConflict: 'tvdb_id' })
       .select('id')
       .single()
-    show = retry.data
-    showError = retry.error
+
+    if (showError && (showError.code === '42703' || showError.message.includes('primary_network'))) {
+      const retry = await supabase
+        .from('shows')
+        .upsert(baseShowPayload, { onConflict: 'tvdb_id' })
+        .select('id')
+        .single()
+      show = retry.data
+      showError = retry.error
+    }
+
+    if (showError) {
+      if (__DEV__) console.error('🔍 [addShowToLibrary] Show upsert failed:', showError)
+      throw new Error(`Failed to add show: ${showError.message}`)
+    }
+    showId = show?.id
   }
 
-  if (showError) {
-    if (__DEV__) console.error('🔍 [addShowToLibrary] Show upsert failed:', showError)
-    throw new Error(`Failed to add show: ${showError.message}`)
-  }
-  if (__DEV__) console.log('🔍 [addShowToLibrary] Show upserted:', { showId: show?.id })
-  const showId = show?.id
+  if (!showId) throw new Error('Failed to resolve show ID')
 
   // 4. Upsert into user_shows (mark as following + watchlist)
   if (__DEV__) console.log('🔍 [addShowToLibrary] Upserting user_shows:', { showId, is_watchlist: true })
@@ -453,49 +462,61 @@ export async function addShowToLibrary(item: DiscoverResult, userId: string): Pr
 }
 
 export async function addMovieToLibrary(item: DiscoverResult, userId: string): Promise<string> {
-  // 1. Resolve full release_date, runtime, and genres from TMDb
-  let releaseDate: string | null = item.releaseDate ?? null
-  let movieGenres: string[] | null = null
-  let movieRuntimeSecs: number | null = null
-  try {
-    const details = await tmdb.getMovieDetails(item.tmdbId)
-    if (!releaseDate) releaseDate = details.release_date ?? null
-    if (details.genres && details.genres.length > 0) {
-      movieGenres = details.genres.map((g) => g.name)
-    }
-    if (details.runtime && details.runtime > 0) {
-      movieRuntimeSecs = details.runtime * 60
-    }
-  } catch {
-    if (!releaseDate) {
-      releaseDate = item.year ? `${item.year}-01-01` : null
-    }
-  }
-
-  // 2. Upsert movie record
-  if (__DEV__) console.log('🔍 [addMovieToLibrary] Upserting movie:', { tmdbId: item.tmdbId, title: item.title, releaseDate })
-  const { data: movie, error: movieError } = await supabase
+  // 0. Reuse existing catalog row if another friend already saved this TMDb movie
+  const { data: existingMovie } = await supabase
     .from('movies')
-    .upsert(
-      {
-        tmdb_id: item.tmdbId,
-        title: item.title,
-        poster_path: item.poster_path,
-        release_date: releaseDate,
-        ...(movieGenres ? { genres: movieGenres } : {}),
-        ...(movieRuntimeSecs ? { runtime: movieRuntimeSecs } : {}),
-      },
-      { onConflict: 'tmdb_id' }
-    )
     .select('id')
-    .single()
+    .eq('tmdb_id', item.tmdbId)
+    .limit(1)
+    .maybeSingle()
 
-  if (movieError) {
-    if (__DEV__) console.error('🔍 [addMovieToLibrary] Movie upsert failed:', movieError)
-    throw new Error(`Failed to add movie: ${movieError.message}`)
+  let movieId: string | undefined = existingMovie?.id
+
+  if (!movieId) {
+    // 1. Resolve full release_date, runtime, and genres from TMDb
+    let releaseDate: string | null = item.releaseDate ?? null
+    let movieGenres: string[] | null = null
+    let movieRuntimeSecs: number | null = null
+    try {
+      const details = await tmdb.getMovieDetails(item.tmdbId)
+      if (!releaseDate) releaseDate = details.release_date ?? null
+      if (details.genres && details.genres.length > 0) {
+        movieGenres = details.genres.map((g) => g.name)
+      }
+      if (details.runtime && details.runtime > 0) {
+        movieRuntimeSecs = details.runtime * 60
+      }
+    } catch {
+      if (!releaseDate) {
+        releaseDate = item.year ? `${item.year}-01-01` : null
+      }
+    }
+
+    // 2. Upsert movie record
+    const { data: movie, error: movieError } = await supabase
+      .from('movies')
+      .upsert(
+        {
+          tmdb_id: item.tmdbId,
+          title: item.title,
+          poster_path: item.poster_path,
+          release_date: releaseDate,
+          ...(movieGenres ? { genres: movieGenres } : {}),
+          ...(movieRuntimeSecs ? { runtime: movieRuntimeSecs } : {}),
+        },
+        { onConflict: 'tmdb_id' }
+      )
+      .select('id')
+      .single()
+
+    if (movieError) {
+      if (__DEV__) console.error('🔍 [addMovieToLibrary] Movie upsert failed:', movieError)
+      throw new Error(`Failed to add movie: ${movieError.message}`)
+    }
+    movieId = movie?.id
   }
-  if (__DEV__) console.log('🔍 [addMovieToLibrary] Movie upserted:', { movieId: movie?.id })
-  const movieId = movie?.id
+
+  if (!movieId) throw new Error('Failed to resolve movie ID')
 
   // 2. Upsert into user_movies (mark as watchlist)
   if (__DEV__) console.log('🔍 [addMovieToLibrary] Upserting user_movies:', { movieId, is_watchlist: true })

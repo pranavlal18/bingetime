@@ -1,12 +1,12 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import {
+  Keyboard,
   View,
   Text,
   ScrollView,
   Pressable,
+  RefreshControl,
   TextInput,
-  Modal,
-  KeyboardAvoidingView,
   ActivityIndicator,
   StyleSheet,
 } from 'react-native'
@@ -17,20 +17,33 @@ import Toast from 'react-native-toast-message'
 import { useTheme } from '@/contexts/ThemeContext'
 import { useFriendships } from '@/lib/queries/friends'
 import { useCreateSharedList, useSharedLists } from '@/lib/queries/sharedLists'
+import { OverlaySheet } from '@/components/ui/OverlaySheet'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
 
 export default function SharedListsScreen() {
   const { colors } = useTheme()
   const insets = useSafeAreaInsets()
 
-  const { data: lists, isLoading } = useSharedLists()
-  const { data: friendships } = useFriendships()
+  const { data: lists, isLoading, refetch } = useSharedLists()
+  const { data: friendships, refetch: refetchFriends } = useFriendships()
   const createList = useCreateSharedList()
+  const [refreshing, setRefreshing] = useState(false)
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true)
+    await Promise.allSettled([refetch(), refetchFriends()])
+    setRefreshing(false)
+  }, [refetch, refetchFriends])
 
   const [showCreate, setShowCreate] = useState(false)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [memberIds, setMemberIds] = useState<string[]>([])
+
+  const closeCreate = useCallback(() => {
+    Keyboard.dismiss()
+    setShowCreate(false)
+  }, [])
 
   const acceptedFriends = (friendships ?? []).filter((f) => f.direction === 'accepted')
 
@@ -82,6 +95,14 @@ export default function SharedListsScreen() {
       <ScrollView
         contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 36, gap: 12 }}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
       >
         {isLoading ? (
           <ActivityIndicator color={colors.primary} style={{ marginTop: 32 }} />
@@ -140,114 +161,96 @@ export default function SharedListsScreen() {
         )}
       </ScrollView>
 
-      {/* Create Shared List Modal */}
-      <Modal
-        visible={showCreate}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setShowCreate(false)}
-      >
-        <Pressable style={styles.backdrop} onPress={() => setShowCreate(false)}>
-          <KeyboardAvoidingView
-            behavior="padding"
-            style={styles.keyboardAvoid}
-          >
-            <Pressable
-              style={[styles.sheet, { backgroundColor: colors.surfaceContainer }]}
-              onPress={(e) => e.stopPropagation()}
-            >
-              <View style={styles.handle} />
-              <Text style={[styles.sheetTitle, { color: colors.onSurface }]}>New Shared List</Text>
+      {/* Create Shared List Sheet */}
+      <OverlaySheet visible={showCreate} onClose={closeCreate} maxHeight="90%">
+        <Text style={[styles.sheetTitle, { color: colors.onSurface }]}>New Shared List</Text>
 
-              <ScrollView
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={false}
-                bounces={false}
-                contentContainerStyle={styles.sheetScrollContent}
-              >
-                <TextInput
-                  value={name}
-                  onChangeText={setName}
-                  placeholder="List name (e.g. Friday Movie Night)"
-                  placeholderTextColor={colors.outline}
-                  maxLength={60}
-                  style={[
-                    styles.input,
-                    { backgroundColor: colors.surfaceContainerHighest, color: colors.onSurface },
-                  ]}
-                />
-                <TextInput
-                  value={description}
-                  onChangeText={setDescription}
-                  placeholder="Description (optional)"
-                  placeholderTextColor={colors.outline}
-                  maxLength={200}
-                  style={[
-                    styles.input,
-                    { backgroundColor: colors.surfaceContainerHighest, color: colors.onSurface },
-                  ]}
-                />
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+          contentContainerStyle={styles.sheetScrollContent}
+        >
+              <TextInput
+                value={name}
+                onChangeText={setName}
+                placeholder="List name (e.g. Friday Movie Night)"
+                placeholderTextColor={colors.outline}
+                maxLength={60}
+                style={[
+                  styles.input,
+                  { backgroundColor: colors.surfaceContainerHighest, color: colors.onSurface },
+                ]}
+              />
+              <TextInput
+                value={description}
+                onChangeText={setDescription}
+                placeholder="Description (optional)"
+                placeholderTextColor={colors.outline}
+                maxLength={200}
+                style={[
+                  styles.input,
+                  { backgroundColor: colors.surfaceContainerHighest, color: colors.onSurface },
+                ]}
+              />
 
-                {acceptedFriends.length > 0 && (
-                  <>
-                    <Text style={[styles.inviteLabel, { color: colors.onSurfaceVariant }]}>
-                      Invite friends (optional)
-                    </Text>
-                    <ScrollView
-                      style={{ maxHeight: 150, marginBottom: 4 }}
-                      keyboardShouldPersistTaps="handled"
-                      nestedScrollEnabled
-                    >
-                      {acceptedFriends.map((f) => {
-                        const picked = memberIds.includes(f.friend.id)
-                        return (
-                          <Pressable
-                            key={f.id}
-                            onPress={() => toggleMember(f.friend.id)}
-                            style={styles.memberRow}
-                          >
-                            <Text style={[styles.memberName, { color: colors.onSurface }]}>
-                              {f.friend.display_name || f.friend.username}{' '}
-                              <Text style={{ color: colors.onSurfaceVariant }}>
-                                @{f.friend.username}
-                              </Text>
+              {acceptedFriends.length > 0 && (
+                <>
+                  <Text style={[styles.inviteLabel, { color: colors.onSurfaceVariant }]}>
+                    Invite friends (optional)
+                  </Text>
+                  <ScrollView
+                    style={{ maxHeight: 150, marginBottom: 4 }}
+                    keyboardShouldPersistTaps="handled"
+                    nestedScrollEnabled
+                  >
+                    {acceptedFriends.map((f) => {
+                      const picked = memberIds.includes(f.friend.id)
+                      return (
+                        <Pressable
+                          key={f.id}
+                          onPress={() => toggleMember(f.friend.id)}
+                          style={styles.memberRow}
+                        >
+                          <Text style={[styles.memberName, { color: colors.onSurface }]}>
+                            {f.friend.display_name || f.friend.username}{' '}
+                            <Text style={{ color: colors.onSurfaceVariant }}>
+                              @{f.friend.username}
                             </Text>
-                            <Ionicons
-                              name={picked ? 'checkmark-circle' : 'ellipse-outline'}
-                              size={20}
-                              color={picked ? colors.primary : colors.outlineVariant}
-                            />
-                          </Pressable>
-                        )
-                      })}
-                    </ScrollView>
-                  </>
-                )}
+                          </Text>
+                          <Ionicons
+                            name={picked ? 'checkmark-circle' : 'ellipse-outline'}
+                            size={20}
+                            color={picked ? colors.primary : colors.outlineVariant}
+                          />
+                        </Pressable>
+                      )
+                    })}
+                  </ScrollView>
+                </>
+              )}
 
-                <Pressable
-                  onPress={handleCreate}
-                  disabled={!name.trim() || createList.isPending}
+              <Pressable
+                onPress={handleCreate}
+                disabled={!name.trim() || createList.isPending}
+                style={[
+                  styles.createBtn,
+                  {
+                    backgroundColor: name.trim() ? colors.primary : colors.surfaceContainerHighest,
+                  },
+                ]}
+              >
+                <Text
                   style={[
-                    styles.createBtn,
-                    {
-                      backgroundColor: name.trim() ? colors.primary : colors.surfaceContainerHighest,
-                    },
+                    styles.createBtnText,
+                    { color: name.trim() ? colors.onPrimary : colors.onSurfaceVariant },
                   ]}
                 >
-                  <Text
-                    style={[
-                      styles.createBtnText,
-                      { color: name.trim() ? colors.onPrimary : colors.onSurfaceVariant },
-                    ]}
-                  >
-                    {createList.isPending ? 'Creating...' : 'Create List'}
-                  </Text>
-                </Pressable>
-              </ScrollView>
-            </Pressable>
-          </KeyboardAvoidingView>
-        </Pressable>
-      </Modal>
+                  {createList.isPending ? 'Creating...' : 'Create List'}
+                </Text>
+              </Pressable>
+            </ScrollView>
+      </OverlaySheet>
     </View>
   )
 }
@@ -299,35 +302,11 @@ const styles = StyleSheet.create({
   cardTitle: { fontFamily: 'Inter', fontSize: 16, fontWeight: '700' },
   cardDesc: { fontFamily: 'Inter', fontSize: 13, marginTop: 2 },
   cardMeta: { fontFamily: 'Inter', fontSize: 12, marginTop: 4 },
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    justifyContent: 'flex-end',
-  },
-  keyboardAvoid: {
-    width: '100%',
-    maxHeight: '90%',
-  },
-  sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-    gap: 12,
-    maxHeight: '100%',
-  },
   sheetScrollContent: {
     gap: 12,
     paddingBottom: 4,
   },
-  handle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    alignSelf: 'center',
-    marginBottom: 4,
-  },
-  sheetTitle: { fontFamily: 'Inter', fontSize: 18, fontWeight: '700', marginBottom: 4 },
+  sheetTitle: { fontFamily: 'Inter', fontSize: 18, fontWeight: '700', marginBottom: 12 },
   input: {
     borderRadius: 12,
     paddingHorizontal: 14,

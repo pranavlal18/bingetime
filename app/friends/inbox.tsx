@@ -1,4 +1,5 @@
-import { View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet } from 'react-native'
+import { useCallback, useState } from 'react'
+import { View, Text, ScrollView, Pressable, RefreshControl, ActivityIndicator, StyleSheet } from 'react-native'
 import { Stack, router } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Image } from 'expo-image'
@@ -15,9 +16,16 @@ import { hapticLight } from '@/utils/haptics'
 export default function RecommendationsInboxScreen() {
   const { colors } = useTheme()
   const insets = useSafeAreaInsets()
-  const { data: items, isLoading } = useRecommendationsInbox()
+  const { data: items, isLoading, refetch } = useRecommendationsInbox()
   const markSeen = useMarkRecommendationSeen()
   const deleteRec = useDeleteRecommendation()
+  const [refreshing, setRefreshing] = useState(false)
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true)
+    await refetch()
+    setRefreshing(false)
+  }, [refetch])
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -35,6 +43,14 @@ export default function RecommendationsInboxScreen() {
       <ScrollView
         contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 36, gap: 12 }}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
       >
         {isLoading ? (
           <ActivityIndicator color={colors.primary} style={{ marginTop: 32 }} />

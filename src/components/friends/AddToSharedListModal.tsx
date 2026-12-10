@@ -1,18 +1,18 @@
 import { memo, useState } from 'react'
 import {
-  Modal,
+  Keyboard,
   View,
   Text,
   Pressable,
   TextInput,
   ScrollView,
-  KeyboardAvoidingView,
   ActivityIndicator,
   StyleSheet,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import Toast from 'react-native-toast-message'
 import { useTheme } from '@/contexts/ThemeContext'
+import { OverlaySheet } from '@/components/ui/OverlaySheet'
 import {
   useAddSharedListItem,
   useCreateSharedList,
@@ -43,6 +43,11 @@ export const AddToSharedListModal = memo(function AddToSharedListModal({
   const createList = useCreateSharedList()
 
   const [newListName, setNewListName] = useState('')
+
+  const handleClose = () => {
+    Keyboard.dismiss()
+    onClose()
+  }
 
   const handleAdd = async (listId: string, listName: string) => {
     hapticLight()
@@ -98,36 +103,26 @@ export const AddToSharedListModal = memo(function AddToSharedListModal({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <KeyboardAvoidingView
-          behavior="padding"
-          style={styles.keyboardAvoid}
-        >
-          <Pressable
-            style={[styles.sheet, { backgroundColor: colors.surfaceContainer }]}
-            onPress={(e) => e.stopPropagation()}
-          >
-          <View style={styles.handle} />
-          <View style={styles.header}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.title, { color: colors.onSurface }]} numberOfLines={1}>
-                Add to Shared List
-              </Text>
-              <Text style={[styles.subtitle, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
-                {title}
-              </Text>
-            </View>
-            <Pressable onPress={onClose} hitSlop={8}>
-              <Ionicons name="close" size={22} color={colors.onSurfaceVariant} />
-            </Pressable>
-          </View>
+    <OverlaySheet visible={visible} onClose={handleClose} maxHeight="88%">
+      <View style={styles.header}>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.title, { color: colors.onSurface }]} numberOfLines={1}>
+            Add to Shared List
+          </Text>
+          <Text style={[styles.subtitle, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
+            {title}
+          </Text>
+        </View>
+        <Pressable onPress={handleClose} hitSlop={8}>
+          <Ionicons name="close" size={22} color={colors.onSurfaceVariant} />
+        </Pressable>
+      </View>
 
-          <View style={styles.createRow}>
-            <TextInput
-              value={newListName}
-              onChangeText={setNewListName}
-              placeholder="New list (e.g. Friday Movie Night)"
+      <View style={styles.createRow}>
+        <TextInput
+          value={newListName}
+          onChangeText={setNewListName}
+          placeholder="New list (e.g. Friday Movie Night)"
               placeholderTextColor={colors.outline}
               maxLength={60}
               style={[
@@ -194,37 +189,11 @@ export const AddToSharedListModal = memo(function AddToSharedListModal({
               ))
             )}
           </ScrollView>
-        </Pressable>
-        </KeyboardAvoidingView>
-      </Pressable>
-    </Modal>
+    </OverlaySheet>
   )
 })
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    justifyContent: 'flex-end',
-  },
-  keyboardAvoid: {
-    width: '100%',
-    maxHeight: '88%',
-  },
-  sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-    maxHeight: '100%',
-  },
-  handle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    alignSelf: 'center',
-    marginBottom: 14,
-  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

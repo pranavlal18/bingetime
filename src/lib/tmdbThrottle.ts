@@ -9,7 +9,7 @@
 
 const MAX_CONCURRENT = 4
 const MIN_INTERVAL = 120 // ms between dispatches
-const FETCH_TIMEOUT = 6000 // ms
+const FETCH_TIMEOUT = 10000 // ms
 
 export type TmdbPriority = 'high' | 'normal'
 

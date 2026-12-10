@@ -284,7 +284,7 @@ export function useSharedListMessages(listId: string) {
           sender_id,
           body,
           created_at,
-          sender_profile:user_profiles!shared_list_messages_sender_id_fkey(id, username, display_name, share_activity)
+          sender_profile:user_profiles(id, username, display_name, share_activity)
         `)
         .eq('list_id', listId)
         .order('created_at', { ascending: false })
@@ -336,7 +336,7 @@ export function useSendSharedListMessage() {
           sender_id,
           body,
           created_at,
-          sender_profile:user_profiles!shared_list_messages_sender_id_fkey(id, username, display_name, share_activity)
+          sender_profile:user_profiles(id, username, display_name, share_activity)
         `)
         .single()
 

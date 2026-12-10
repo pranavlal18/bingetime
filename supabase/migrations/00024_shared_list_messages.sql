@@ -58,3 +58,15 @@ EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
 
 ALTER TABLE public.shared_list_messages REPLICA IDENTITY FULL;
+
+-- Also ensure shared_list_members broadcasts Realtime updates when friends invite you to lists
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.shared_list_members;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+ALTER TABLE public.shared_list_members REPLICA IDENTITY FULL;
+
+-- Refresh PostgREST schema cache so API queries immediately recognize the new table
+NOTIFY pgrst, 'reload schema';

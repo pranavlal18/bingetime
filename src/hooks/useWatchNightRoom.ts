@@ -22,10 +22,18 @@ export function useWatchNightRoom(
   const channelRef = useRef<RealtimeChannel | null>(null)
   const connectedRef = useRef(false)
   const isHostRef = useRef(false)
+  const usernameRef = useRef(currentUser?.username ?? 'friend')
   const deckRef = useRef<SwipeCandidate[]>([])
   const deckIdRef = useRef<string | null>(null)
   const likesRef = useRef<Record<string, string[]>>({})
   const pendingDeckRef = useRef<{ deckId: string; cards: SwipeCandidate[] } | null>(null)
+
+  useEffect(() => {
+    usernameRef.current = currentUser?.username ?? 'friend'
+    if (connectedRef.current && channelRef.current && currentUser?.username) {
+      channelRef.current.track({ username: currentUser.username })
+    }
+  }, [currentUser?.username])
 
   const [connected, setConnected] = useState(false)
   const [participants, setParticipants] = useState<RoomParticipant[]>([])
@@ -117,7 +125,7 @@ export function useWatchNightRoom(
         if (status === 'SUBSCRIBED') {
           connectedRef.current = true
           setConnected(true)
-          await channel.track({ username: currentUser.username })
+          await channel.track({ username: usernameRef.current })
 
           if (pendingDeckRef.current) {
             const pending = pendingDeckRef.current
@@ -156,7 +164,7 @@ export function useWatchNightRoom(
       supabase.removeChannel(channel)
       channelRef.current = null
     }
-  }, [roomCode, currentUser?.userId, currentUser?.username])
+  }, [roomCode, currentUser?.userId])
 
   const publishDeck = useCallback((cards: SwipeCandidate[]) => {
     const deckId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`

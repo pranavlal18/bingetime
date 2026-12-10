@@ -8,16 +8,14 @@ import {
   Pressable,
   StyleSheet,
   ScrollView,
-  KeyboardAvoidingView,
-  Platform,
   ActivityIndicator,
 } from 'react-native'
 import { Image } from 'expo-image'
 import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { typography, spacing, borderRadius } from '@/theme'
 import { useTheme } from '@/contexts/ThemeContext'
+import { useKeyboardOverlap } from '@/hooks/useKeyboardOverlap'
 import { supabase } from '@/lib/supabase'
 
 export default function LoginScreen() {
@@ -169,7 +167,7 @@ export default function LoginScreen() {
     color: colors.primary,
   },
 }), [colors])
-  const insets = useSafeAreaInsets()
+  const { overlap, onLayout } = useKeyboardOverlap(true)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
@@ -197,12 +195,15 @@ export default function LoginScreen() {
   }
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={styles.container}
-      keyboardVerticalOffset={insets.top}
+    <View
+      onLayout={onLayout}
+      style={[styles.container, { paddingBottom: overlap }]}
     >
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
         {/* ── Logo ── */}
         <View style={styles.logoContainer}>
           <View style={styles.logo}>
@@ -282,7 +283,7 @@ export default function LoginScreen() {
           </Pressable>
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </View>
   )
 }
 

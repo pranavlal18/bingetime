@@ -3,6 +3,7 @@
 import { memo, useCallback, useMemo } from 'react'
 import { Pressable, ActivityIndicator, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
+import Toast from 'react-native-toast-message'
 import { useAddToLibrary, useRemoveFromLibrary } from '@/lib/queries/discover'
 import { useTheme } from '@/contexts/ThemeContext'
 import type { DiscoverResult } from '@/lib/queries/discover'
@@ -47,9 +48,28 @@ const LibraryToggle = memo(function LibraryToggle({
       libraryId,
     }
     if (inLibrary) {
-      removeMutation.mutate(discoverItem)
+      removeMutation.mutate(discoverItem, {
+        onError: (err) => {
+          Toast.show({
+            type: 'error',
+            text1: 'Could not remove from library',
+            text2: err.message,
+          })
+        },
+      })
     } else {
-      addMutation.mutate(discoverItem)
+      addMutation.mutate(discoverItem, {
+        onSuccess: () => {
+          Toast.show({ type: 'success', text1: 'Added to your library' })
+        },
+        onError: (err) => {
+          Toast.show({
+            type: 'error',
+            text1: 'Could not add to library',
+            text2: err.message,
+          })
+        },
+      })
     }
   }, [tmdbId, mediaType, title, posterPath, year, inLibrary, libraryId, addMutation, removeMutation])
 

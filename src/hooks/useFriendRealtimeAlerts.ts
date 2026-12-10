@@ -141,6 +141,18 @@ export function useFriendRealtimeAlerts() {
           qc.invalidateQueries({ queryKey: sharedListKeys.list(uid) })
         }
       )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'shared_list_members',
+        },
+        () => {
+          qc.invalidateQueries({ queryKey: sharedListKeys.all })
+          qc.invalidateQueries({ queryKey: sharedListKeys.list(uid) })
+        }
+      )
       .subscribe()
 
     return () => {

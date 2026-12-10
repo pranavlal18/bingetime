@@ -122,15 +122,44 @@ async function fetchMovie(
     query = query.eq('tmdb_id', numId)
   }
 
-  const { data, error } = await query.single()
+  const { data, error } = await query.limit(1).maybeSingle()
 
   if (error) {
-    // PGRST116 = not found — return null for TMDB fallback
-    if (error.code === 'PGRST116') return null
     throw new Error(`Failed to fetch movie: ${error.message}`)
   }
+  if (!data) return null
 
   return mapRow(data)
+}
+
+/** Read-only fallback from the shared `movies` catalog when not yet in user's library */
+async function fetchSharedCatalogMovie(id: string): Promise<Movie | null> {
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+  let query = supabase
+    .from('movies')
+    .select('id, tmdb_id, title, release_date, runtime, poster_path, genres')
+
+  if (isUuid) {
+    query = query.eq('id', id)
+  } else {
+    const numId = parseInt(id, 10)
+    if (isNaN(numId)) return null
+    query = query.eq('tmdb_id', numId)
+  }
+
+  const { data, error } = await query.limit(1).maybeSingle()
+  if (error || !data) return null
+  return data as Movie
+}
+
+export function useSharedCatalogMovie(id: string, enabled = true) {
+  const { user } = useAuth()
+  return useQuery({
+    queryKey: ['movies', 'catalog', id],
+    queryFn: () => fetchSharedCatalogMovie(id),
+    staleTime: 1000 * 60 * 10,
+    enabled: !!user && !!id && enabled,
+  })
 }
 
 export function useMovie(id: string) {
