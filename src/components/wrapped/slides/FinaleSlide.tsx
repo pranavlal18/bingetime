@@ -12,7 +12,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated'
 import type { WrappedStats } from '@/lib/queries/wrapped'
-import { formatDuration, type PersonaResult } from '@/lib/wrapped/logic'
+import { formatDuration, getReliableBiggestDay, type PersonaResult } from '@/lib/wrapped/logic'
 import { WRAPPED_COLORS, WRAPPED_FONTS, WRAPPED_RADII } from '@/theme/wrappedTokens'
 import { AmbientGlow } from '../AmbientGlow'
 import { GlassCard } from '../GlassCard'
@@ -120,7 +120,7 @@ export const FinaleSlide = memo(function FinaleSlide({
   const totalHours = Math.round(stats.totals.total_seconds / 3600)
   const topShow = stats.top_shows[0]
   const topGenre = stats.genres[0]
-  const biggest = stats.persona_signals.biggest_day
+  const biggest = getReliableBiggestDay(stats)
 
   const combinedPosters = [
     ...stats.top_shows.map((s) => s.poster_path),

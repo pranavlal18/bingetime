@@ -6,7 +6,7 @@ import { router } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTheme } from '@/contexts/ThemeContext'
 import { useWrappedStats } from '@/lib/queries/wrapped'
-import { formatDuration, formatMinutes, wrappedYearFor } from '@/lib/wrapped/logic'
+import { formatDuration, formatMinutes, getReliableBiggestDay, wrappedYearFor } from '@/lib/wrapped/logic'
 import { BigValue, PeriodBarChart, RankedListItem, StatBlock } from '@/components/stats'
 import SkeletonBlock from '@/components/skeletons/SkeletonBlock'
 import { hapticLight } from '@/utils/haptics'
@@ -109,7 +109,7 @@ export default function WrappedStatsScreen() {
   const totalHours = Math.round(stats.totals.total_seconds / 3600)
   const topShow = stats.top_shows[0]
   const topGenre = stats.genres[0]
-  const biggest = stats.persona_signals.biggest_day
+  const biggest = getReliableBiggestDay(stats)
 
   const detailRows: Array<[string, string]> = [
     [

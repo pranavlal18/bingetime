@@ -551,7 +551,7 @@ export default function ProfileScreen() {
 
   const { data: stats, isLoading: statsLoading } = useProfileStats()
   const { data: watchTime, isLoading: watchTimeLoading } = useWatchTimeBreakdown()
-  const { data: wrappedStats } = useWrappedStats(wrappedYearFor())
+  const { data: wrappedStats } = useWrappedStats(wrappedYearFor(), true, { enrich: false })
   const { data: myProfile } = useMyProfile()
   const { data: friendships } = useFriendships()
   const { data: inbox } = useRecommendationsInbox()

@@ -183,7 +183,7 @@ async function fetchAllWatchedEpisodesInYear(
   while (true) {
     const { data, error } = await supabase
       .from('user_episodes')
-      .select('show_id, shows!inner(id, tmdb_id, average_runtime, genres)')
+      .select('watched_at, show_id, shows!inner(id, tmdb_id, average_runtime, genres)')
       .eq('user_id', userId)
       .eq('watched', true)
       .not('shows.tmdb_id', 'is', null)
@@ -375,7 +375,7 @@ async function enrichPlatformsFromTmdb(
 
   const topShows = Array.from(showBuckets.values())
     .sort((a, b) => b.secs - a.secs)
-    .slice(0, 15)
+    .slice(0, 8)
 
   await Promise.allSettled(
     topShows
@@ -413,7 +413,7 @@ async function enrichPlatformsFromTmdb(
   await Promise.allSettled(
     ottMovies
       .filter((m) => !m.platform && m.tmdbId)
-      .slice(0, 12)
+      .slice(0, 6)
       .map(async (entry) => {
         const wp = await getMovieWatchProvidersForTitle(entry.tmdbId!)
         const name = pickFlatrateProviderName(wp)
@@ -450,9 +450,86 @@ async function enrichPlatformsFromTmdb(
   return Array.from(agg.values()).sort((a, b) => b.seconds - a.seconds).slice(0, 6)
 }
 
+async function resolveReliableBiggestDay(
+  userId: string,
+  startIso: string,
+  endIso: string,
+): Promise<WrappedBiggestDay | null> {
+  const [epRows, { data: movRows }] = await Promise.all([
+    fetchAllWatchedEpisodesInYear(userId, startIso, endIso),
+    supabase
+      .from('user_movies')
+      .select('watched_at, movies!inner(runtime)')
+      .eq('user_id', userId)
+      .eq('watched', true)
+      .eq('is_watchlist', true)
+      .not('watched_at', 'is', null)
+      .gte('watched_at', startIso)
+      .lt('watched_at', endIso),
+  ])
+
+  const dayMap = new Map<
+    string,
+    { seconds: number; episode_count: number; movie_count: number; items: number; minutes: Set<string> }
+  >()
+  const record = (watchedAt: string | null | undefined, secs: number, kind: 'episode' | 'movie') => {
+    if (!watchedAt) return
+    const day = watchedAt.slice(0, 10)
+    if (day.length !== 10) return
+    let entry = dayMap.get(day)
+    if (!entry) {
+      entry = { seconds: 0, episode_count: 0, movie_count: 0, items: 0, minutes: new Set() }
+      dayMap.set(day, entry)
+    }
+    entry.seconds += secs
+    entry.items += 1
+    entry.minutes.add(watchedAt.slice(0, 16))
+    if (kind === 'episode') entry.episode_count += 1
+    else entry.movie_count += 1
+  }
+
+  for (const row of epRows) {
+    const s = Array.isArray(row.shows) ? row.shows[0] : row.shows
+    record(row.watched_at, Number(s?.average_runtime ?? 2520), 'episode')
+  }
+  for (const row of (movRows ?? []) as any[]) {
+    const m = Array.isArray(row.movies) ? row.movies[0] : row.movies
+    record(row.watched_at, Number(m?.runtime ?? 7200), 'movie')
+  }
+
+  let best: WrappedBiggestDay | null = null
+  for (const [date, d] of dayMap.entries()) {
+    if (d.seconds > 86400) continue
+    if (d.items >= 8 && d.minutes.size <= 2 && d.seconds > 21600) continue
+    if (!best || d.seconds > best.seconds) {
+      best = { date, seconds: d.seconds, episode_count: d.episode_count, movie_count: d.movie_count }
+    }
+  }
+  return best
+}
+
+function withSoftTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms)
+    promise
+      .then((val) => {
+        clearTimeout(timer)
+        resolve(val)
+      })
+      .catch(() => {
+        clearTimeout(timer)
+        resolve(fallback)
+      })
+  })
+}
+
 // ── Query ──
 
-async function fetchWrappedStats(userId: string, year: number): Promise<WrappedStats> {
+async function fetchWrappedStats(
+  userId: string,
+  year: number,
+  enrich: boolean = true,
+): Promise<WrappedStats> {
   const { data, error } = await supabase.rpc('get_wrapped_stats', {
     p_user_id: userId,
     p_year: year,
@@ -462,6 +539,9 @@ async function fetchWrappedStats(userId: string, year: number): Promise<WrappedS
   const stats = data as WrappedStats
   if (!stats || stats.totals.total_seconds <= 0) return stats
 
+  // Profile promo banner only needs totals + top_shows; skip heavy TMDb fan-out unless requested
+  if (!enrich) return stats
+
   const startIso = `${year}-01-01T00:00:00.000Z`
   const endIso = `${year + 1}-01-01T00:00:00.000Z`
 
@@ -470,13 +550,22 @@ async function fetchWrappedStats(userId: string, year: number): Promise<WrappedS
   // Recompute weighted genres if missing, low coverage, or double-counted (>100% sum from older RPC)
   const needGenres = stats.genres.length === 0 || stats.totals.genre_coverage_pct < 30 || pctSum > 100.5
   const needPlatforms = !stats.platforms || stats.platforms.length === 0
+  const needBiggestDayFix =
+    !!stats.persona_signals.biggest_day && stats.persona_signals.biggest_day.seconds > 86400
 
-  const [topMovies, enrichedGenres, enrichedPlatforms] = await Promise.all([
+  const [topMovies, enrichedGenres, enrichedPlatforms, reliableBiggestDay] = await Promise.all([
     needMovies ? fetchTopMoviesForYear(userId, startIso, endIso).catch(() => []) : Promise.resolve(undefined),
     needGenres
-      ? enrichGenresFromTmdb(userId, startIso, endIso, stats.totals.total_seconds).catch(() => null)
+      ? withSoftTimeout(
+          enrichGenresFromTmdb(userId, startIso, endIso, stats.totals.total_seconds),
+          3500,
+          null,
+        )
       : Promise.resolve(null),
-    needPlatforms ? enrichPlatformsFromTmdb(userId, startIso, endIso).catch(() => []) : Promise.resolve(undefined),
+    needPlatforms
+      ? withSoftTimeout(enrichPlatformsFromTmdb(userId, startIso, endIso), 3500, [] as WrappedPlatform[])
+      : Promise.resolve(undefined),
+    needBiggestDayFix ? resolveReliableBiggestDay(userId, startIso, endIso).catch(() => null) : Promise.resolve(undefined),
   ])
 
   return {
@@ -487,15 +576,25 @@ async function fetchWrappedStats(userId: string, year: number): Promise<WrappedS
     totals: enrichedGenres
       ? { ...stats.totals, genre_coverage_pct: Math.max(stats.totals.genre_coverage_pct, enrichedGenres.coveragePct) }
       : stats.totals,
+    persona_signals:
+      needBiggestDayFix
+        ? { ...stats.persona_signals, biggest_day: reliableBiggestDay ?? null }
+        : stats.persona_signals,
   }
 }
 
-export function useWrappedStats(year: number, enabled: boolean = true) {
+export function useWrappedStats(
+  year: number,
+  enabled: boolean = true,
+  options?: { enrich?: boolean },
+) {
   const { user } = useAuth()
+  const enrich = options?.enrich ?? true
   return useQuery({
-    queryKey: wrappedKeys.year(user?.id ?? '', year),
-    queryFn: () => fetchWrappedStats(user?.id ?? '', year),
-    staleTime: 1000 * 60 * 5,
+    queryKey: [...wrappedKeys.year(user?.id ?? '', year), enrich ? 'full' : 'lite'] as const,
+    queryFn: () => fetchWrappedStats(user?.id ?? '', year, enrich),
     enabled: !!user && enabled,
+    staleTime: 1000 * 60 * 60,
+    gcTime: 1000 * 60 * 60 * 24,
   })
 }

@@ -1,17 +1,21 @@
 import Constants from 'expo-constants'
 import type { TMDbFindResponse, TMDbSearchResponse, TMDbShowDetails, TMDbMovieDetails, TMDbSeasonDetails } from '@/types'
-import { throttledFetch } from './tmdbThrottle'
+import { throttledFetch, type TmdbPriority } from './tmdbThrottle'
 
 const TMDB_API_KEY = Constants.expoConfig?.extra?.tmdbApiKey ?? process.env.EXPO_PUBLIC_TMDB_API_KEY ?? ''
 const TMDB_BASE = 'https://api.themoviedb.org/3'
 
-async function tmdbFetch<T>(path: string, params: Record<string, string> = {}): Promise<T> {
+async function tmdbFetch<T>(
+  path: string,
+  params: Record<string, string> = {},
+  priority: TmdbPriority = 'normal'
+): Promise<T> {
   const url = new URL(`${TMDB_BASE}${path}`)
   url.searchParams.set('api_key', TMDB_API_KEY)
   url.searchParams.set('language', 'en-US')
   Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v))
 
-  const res = await throttledFetch(url.toString())
+  const res = await throttledFetch(url.toString(), undefined, priority)
   if (!res.ok) throw new Error(`TMDb error ${res.status}: ${res.statusText}`)
   return res.json()
 }
@@ -62,7 +66,7 @@ export async function searchTv(query: string) {
 
 /** Get full show details including seasons */
 export async function getShowDetails(tmdbId: number) {
-  return tmdbFetch<TMDbShowDetails>(`/tv/${tmdbId}`, { append_to_response: 'seasons' })
+  return tmdbFetch<TMDbShowDetails>(`/tv/${tmdbId}`, { append_to_response: 'seasons' }, 'high')
 }
 
 /** Get basic show details (no seasons). Used by upcoming tab for next_episode_to_air + networks. */
@@ -72,12 +76,12 @@ export async function getShowBasicDetails(tmdbId: number) {
 
 /** Get movie details (overview, runtime, genres) */
 export async function getMovieDetails(tmdbId: number) {
-  return tmdbFetch<TMDbMovieDetails>(`/movie/${tmdbId}`)
+  return tmdbFetch<TMDbMovieDetails>(`/movie/${tmdbId}`, {}, 'high')
 }
 
 /** Get season details with episode list */
 export async function getSeasonDetails(tmdbId: number, seasonNumber: number) {
-  return tmdbFetch<TMDbSeasonDetails>(`/tv/${tmdbId}/season/${seasonNumber}`)
+  return tmdbFetch<TMDbSeasonDetails>(`/tv/${tmdbId}/season/${seasonNumber}`, {}, 'high')
 }
 
 /** Get trending shows/movies */
@@ -263,7 +267,7 @@ export interface TMDbCredits {
 
 /** Get cast credits for a show or movie — used for the profile avatar collage */
 export async function getTitleCredits(tmdbId: number, mediaType: 'tv' | 'movie' = 'tv') {
-  return tmdbFetch<TMDbCredits>(`/${mediaType}/${tmdbId}/credits`)
+  return tmdbFetch<TMDbCredits>(`/${mediaType}/${tmdbId}/credits`, {}, 'high')
 }
 
 /** A single credit entry from /person/{id}/combined_credits */

@@ -425,6 +425,7 @@ export default function MovieDetailScreen() {
     queryFn: () => getMovieDetails(resolvedTmdbId!),
     enabled: !!resolvedTmdbId,
     staleTime: 1000 * 60 * 60,
+    retry: 1,
   })
 
   const { data: credits, isLoading: castLoading } = useTitleCredits(resolvedTmdbId, 'movie')
@@ -772,6 +773,26 @@ export default function MovieDetailScreen() {
                 </View>
               )}
             </Pressable>
+          ) : !movie && resolvedTmdbId ? (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                paddingVertical: 10,
+                paddingHorizontal: 14,
+                borderRadius: 12,
+                backgroundColor: colors.surfaceContainer,
+                borderWidth: 1,
+                borderColor: 'rgba(255,255,255,0.06)',
+                marginBottom: 16,
+              }}
+            >
+              <Ionicons name="add-circle-outline" size={18} color={colors.primary} />
+              <Text style={{ flex: 1, color: colors.onSurfaceVariant, fontSize: 12, fontFamily: 'Inter' }}>
+                Tap + at the top right to add this movie to your library and mark it watched.
+              </Text>
+            </View>
           ) : null}
 
           {/* ── Friends & Shared Lists ── */}

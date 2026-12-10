@@ -13,7 +13,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated'
 import type { WrappedStats } from '@/lib/queries/wrapped'
-import { formatDuration, type PersonaId, type PersonaResult } from '@/lib/wrapped/logic'
+import { formatDuration, getReliableBiggestDay, type PersonaId, type PersonaResult } from '@/lib/wrapped/logic'
 import { WRAPPED_COLORS, WRAPPED_FONTS } from '@/theme/wrappedTokens'
 import { AmbientGlow } from '../AmbientGlow'
 import { GlassCard } from '../GlassCard'
@@ -295,7 +295,7 @@ export const PersonaSlide = memo(function PersonaSlide({
   }))
 
   const busiest = signals.busiest_month
-  const biggest = signals.biggest_day
+  const biggest = getReliableBiggestDay(stats)
   const effectiveWidth = isShare ? 360 : width
   const chartW = Math.min(330, effectiveWidth - 48)
 

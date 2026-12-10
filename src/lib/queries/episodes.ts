@@ -24,6 +24,7 @@ export interface SeasonWithEpisodes {
   seasonName: string
   seasonOverview: string | null
   episodes: EpisodeWithStatus[]
+  tmdbError?: boolean
 }
 
 // ── Fetch season episodes + user watch status ──
@@ -36,11 +37,12 @@ async function fetchSeasonEpisodes(
 ): Promise<SeasonWithEpisodes> {
   // 1. Get TMDb season data
   let tmdbData: TMDbSeasonDetails | null = null
+  let tmdbError = false
   if (tmdbId) {
     try {
       tmdbData = await getSeasonDetails(tmdbId, seasonNumber)
     } catch {
-      // TMDb may not have this season — proceed with empty data
+      tmdbError = true
     }
   }
 
@@ -88,6 +90,7 @@ async function fetchSeasonEpisodes(
     seasonName: tmdbData?.name || `Season ${seasonNumber}`,
     seasonOverview: tmdbData?.overview ?? null,
     episodes,
+    tmdbError,
   }
 }
 
@@ -253,7 +256,8 @@ export function useToggleEpisodeWatched() {
       }
     },
     onSettled: (_data, _error, { showId }) => {
-      // Refetch to reconcile — target only the affected show
+      // Refetch to reconcile — match both UUID and TMDb-ID detail routes
+      queryClient.invalidateQueries({ queryKey: ['shows', 'detail'] })
       queryClient.invalidateQueries({ queryKey: showKeys.detail(showId) })
       queryClient.invalidateQueries({ queryKey: episodeKeys.all })
       // Also sync list caches so the Shows tab Watch Next updates
@@ -361,6 +365,7 @@ export function useBatchMarkWatched() {
       }
     },
     onSettled: (_data, _error, { showId }) => {
+      queryClient.invalidateQueries({ queryKey: ['shows', 'detail'] })
       queryClient.invalidateQueries({ queryKey: showKeys.detail(showId) })
       queryClient.invalidateQueries({ queryKey: episodeKeys.all })
       // Also sync list caches

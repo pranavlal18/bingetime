@@ -7,18 +7,21 @@
 //   - 429 retry OUTSIDE the concurrency slot: release, sleep with
 //     Retry-After + jitter, re-enqueue fresh (no head-of-line blocking)
 
-const MAX_CONCURRENT = 2
-const MIN_INTERVAL = 250 // ms between dispatches
-const FETCH_TIMEOUT = 8000 // ms
+const MAX_CONCURRENT = 4
+const MIN_INTERVAL = 120 // ms between dispatches
+const FETCH_TIMEOUT = 6000 // ms
+
+export type TmdbPriority = 'high' | 'normal'
 
 class TmdbQueue {
-  private queue: Array<() => void> = []
+  private highQueue: Array<() => void> = []
+  private normalQueue: Array<() => void> = []
   private active = 0
   private lastDispatchAt = 0
 
   private schedule() {
     if (this.active >= MAX_CONCURRENT) return
-    const task = this.queue.shift()
+    const task = this.highQueue.shift() ?? this.normalQueue.shift()
     if (!task) return
 
     // Reserve this task's slot on the timeline BEFORE the timeout so N queued
@@ -31,7 +34,7 @@ class TmdbQueue {
     setTimeout(() => task(), wait)
   }
 
-  enqueue<T>(fn: () => Promise<T>): Promise<T> {
+  enqueue<T>(fn: () => Promise<T>, priority: TmdbPriority = 'normal'): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const run = () => {
         fn()
@@ -42,7 +45,11 @@ class TmdbQueue {
             this.schedule()
           })
       }
-      this.queue.push(run)
+      if (priority === 'high') {
+        this.highQueue.push(run)
+      } else {
+        this.normalQueue.push(run)
+      }
       this.schedule()
     })
   }
@@ -69,10 +76,14 @@ async function fetchWithTimeout(input: RequestInfo, init?: RequestInit): Promise
  * Enqueued fetch with automatic 429 backoff.
  * Retry sleeps OUTSIDE the queue slot, then re-enqueues as a fresh task.
  */
-export async function throttledFetch(input: RequestInfo, init?: RequestInit): Promise<Response> {
+export async function throttledFetch(
+  input: RequestInfo,
+  init?: RequestInit,
+  priority: TmdbPriority = 'normal'
+): Promise<Response> {
   let attempts = 2
   for (;;) {
-    const res = await tmdbQueue.enqueue(() => fetchWithTimeout(input, init))
+    const res = await tmdbQueue.enqueue(() => fetchWithTimeout(input, init), priority)
     if (res.status !== 429 || attempts <= 1) return res
     attempts--
     // TMDb may send fractional seconds ("0.5") — parseFloat, not parseInt

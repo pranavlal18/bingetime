@@ -1,7 +1,7 @@
 // ─── Wrapped pure logic — year, formatting, persona, slide builder ───
 // No React imports; safe to unit-trace with plain fixtures.
 
-import type { WrappedStats } from '../queries/wrapped'
+import type { WrappedBiggestDay, WrappedStats } from '../queries/wrapped'
 import { themes } from '../../themes'
 import type { ThemeKey } from '@/types'
 
@@ -139,15 +139,24 @@ export interface PersonaResult {
   icon: PersonaIcon
 }
 
+export function getReliableBiggestDay(stats: WrappedStats): WrappedBiggestDay | null {
+  const biggest = stats.persona_signals.biggest_day
+  if (!biggest || biggest.seconds <= 0 || biggest.seconds > 24 * 3600) {
+    return null
+  }
+  return biggest
+}
+
 export function getPersona(stats: WrappedStats): PersonaResult {
   const { totals, persona_signals: signals } = stats
+  const biggest = getReliableBiggestDay(stats)
 
-  if (signals.biggest_day && signals.biggest_day.seconds >= 8 * 3600) {
+  if (biggest && biggest.seconds >= 8 * 3600) {
     return {
       id: 'marathoner',
       title: 'The Marathoner',
       shortTitle: 'MARATHONER',
-      proof: `One day held ${formatDuration(signals.biggest_day.seconds).label}`,
+      proof: `One day held ${formatDuration(biggest.seconds).label}`,
       icon: 'flash',
     }
   }
@@ -245,7 +254,7 @@ export function buildSlides(
   if ((stats.platforms?.length ?? 0) > 0) slides.push('platforms')
   if (stats.genres.length > 0) slides.push('genres')
   if (
-    signals.biggest_day !== null ||
+    getReliableBiggestDay(stats) !== null ||
     signals.longest_streak_days > 0 ||
     stats.monthly.some((m) => m.seconds > 0)
   ) {

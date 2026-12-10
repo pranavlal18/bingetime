@@ -590,14 +590,23 @@ export default function ShowDetailScreen() {
   // Resolve TMDb ID — either from the DB record or directly from the param
   const resolvedTmdbId = show?.tmdb_id ?? (isTmdbIdParam ? parseInt(id, 10) : null)
 
-  const { data: tmdbDetails, isLoading: tmdbLoading } = useQuery({
+  const {
+    data: tmdbDetails,
+    isLoading: tmdbLoading,
+    isError: tmdbError,
+    refetch: refetchTmdb,
+  } = useQuery({
     queryKey: ['tmdb', 'show-details', resolvedTmdbId],
     queryFn: () => getShowDetails(resolvedTmdbId!),
     enabled: !!resolvedTmdbId,
     staleTime: 1000 * 60 * 60,
+    retry: 1,
   })
 
-  const { data: credits, isLoading: castLoading } = useTitleCredits(resolvedTmdbId, 'tv')
+  const { data: credits, isLoading: castLoading, refetch: refetchCredits } = useTitleCredits(
+    resolvedTmdbId,
+    'tv'
+  )
 
   // Calculate average runtime from TMDb episode_run_time (minutes) -> convert to seconds
   const tmdbAverageRuntime = tmdbDetails?.episode_run_time && tmdbDetails.episode_run_time.length > 0
@@ -685,10 +694,14 @@ export default function ShowDetailScreen() {
 
   // ── Season episodes query (works for library items and TMDB fallback) ──
   const hasLocalData = !!show
+  // Route param `id` may be a TMDb ID when navigated from Friends / Discover / Shared Lists;
+  // always use the Supabase show UUID for user_episodes queries and mutations.
+  const resolvedShowId = show?.id ?? id
   const {
     data: season,
     isLoading: seasonLoading,
-  } = useSeasonEpisodes(id, resolvedTmdbId, resolvedSeason)
+    refetch: refetchSeason,
+  } = useSeasonEpisodes(resolvedShowId, resolvedTmdbId, resolvedSeason)
 
   // ── Toggle mutation (only for library items) ──
   const toggleMutation = useToggleEpisodeWatched()
@@ -696,12 +709,12 @@ export default function ShowDetailScreen() {
 
   const handleToggleEpisode = useCallback(
     (episode: EpisodeWithStatus) => {
-      if (!hasLocalData) return
+      if (!hasLocalData || !show?.id) return
       const key = `${episode.episodeNumber}`
       setPendingEpisodeKeys((prev) => new Set(prev).add(key))
       toggleMutation.mutate(
         {
-          showId: id,
+          showId: show.id,
           seasonNumber: resolvedSeason,
           episodeNumber: episode.episodeNumber,
           watched: !episode.watched,
@@ -720,7 +733,7 @@ export default function ShowDetailScreen() {
         }
       )
     },
-    [id, resolvedSeason, toggleMutation, hasLocalData]
+    [show?.id, resolvedSeason, toggleMutation, hasLocalData]
   )
 
   // ── Play Next — marks first unwatched as watched ──
@@ -739,17 +752,17 @@ export default function ShowDetailScreen() {
   const batchMarkWatched = useBatchMarkWatched()
 
   const handleMarkAllWatched = useCallback(() => {
-    if (!season) return
+    if (!season || !hasLocalData || !show?.id) return
     const unwatched = season.episodes.filter((ep) => !ep.watched)
     const episodeNumbers = unwatched.map((ep) => ep.episodeNumber)
     if (episodeNumbers.length === 0) return
     batchMarkWatched.mutate({
-      showId: id,
+      showId: show.id,
       seasonNumber: resolvedSeason,
       episodeNumbers,
     })
     hapticSuccess()
-  }, [season, id, resolvedSeason, batchMarkWatched])
+  }, [season, hasLocalData, show?.id, resolvedSeason, batchMarkWatched])
 
   // ── Modal ──
   const handleRowPress = useCallback((episode: EpisodeWithStatus) => {
@@ -949,7 +962,36 @@ export default function ShowDetailScreen() {
               {/* Synopsis */}
               <View style={styles.synopsisSection}>
                 <Text style={styles.sectionLabel}>Synopsis</Text>
-                <Text style={styles.synopsisText}>{overview}</Text>
+                {tmdbError && !tmdbDetails ? (
+                  <View style={{ gap: 10 }}>
+                    <Text style={styles.synopsisText}>
+                      Could not load details from TMDb. If you're on mobile data / ISP DNS that blocks TMDb, try Private DNS (1.1.1.1 / dns.google) or Wi-Fi.
+                    </Text>
+                    <Pressable
+                      onPress={() => {
+                        hapticLight()
+                        refetchTmdb()
+                        refetchCredits()
+                        refetchSeason()
+                      }}
+                      style={{
+                        alignSelf: 'flex-start',
+                        paddingHorizontal: 14,
+                        paddingVertical: 8,
+                        borderRadius: 999,
+                        backgroundColor: colors.primary,
+                      }}
+                    >
+                      <Text style={{ color: colors.onPrimary, fontSize: 12, fontWeight: '700' }}>
+                        Retry TMDb
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : (
+                  <Text style={styles.synopsisText}>
+                    {tmdbLoading ? 'Loading overview...' : overview}
+                  </Text>
+                )}
               </View>
 
               {/* Details */}
@@ -1063,10 +1105,70 @@ export default function ShowDetailScreen() {
           )}
 
           {/* Episode List */}
-          {!seasonLoading && season && (
+          {!seasonLoading && season && season.episodes.length === 0 && (season.tmdbError || tmdbError) && (
+            <View
+              style={{
+                padding: 16,
+                borderRadius: 14,
+                backgroundColor: colors.surfaceContainer,
+                borderWidth: 1,
+                borderColor: 'rgba(255,255,255,0.06)',
+                gap: 10,
+                alignItems: 'flex-start',
+              }}
+            >
+              <Text style={{ color: colors.onSurface, fontSize: 14, fontWeight: '700', fontFamily: 'Inter' }}>
+                Couldn't load episodes from TMDb
+              </Text>
+              <Text style={{ color: colors.onSurfaceVariant, fontSize: 12, lineHeight: 18, fontFamily: 'Inter' }}>
+                If TMDb is slow or blocked on your carrier/DNS, switch networks or enable Private DNS (1.1.1.1) and retry.
+              </Text>
+              <Pressable
+                onPress={() => {
+                  hapticLight()
+                  refetchTmdb()
+                  refetchSeason()
+                }}
+                style={{
+                  paddingHorizontal: 14,
+                  paddingVertical: 8,
+                  borderRadius: 999,
+                  backgroundColor: colors.primary,
+                }}
+              >
+                <Text style={{ color: colors.onPrimary, fontSize: 12, fontWeight: '700' }}>
+                  Retry Episodes
+                </Text>
+              </Pressable>
+            </View>
+          )}
+
+          {!seasonLoading && season && season.episodes.length > 0 && (
             <View style={styles.episodesSection}>
-              {/* Play Next inline button — replaces floating FAB */}
-              {nextEpisode && !allWatched && (
+              {/* Library hint when browsing a friend's / non-library show */}
+              {!hasLocalData && (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 8,
+                    paddingVertical: 10,
+                    paddingHorizontal: 14,
+                    borderRadius: 12,
+                    backgroundColor: colors.surfaceContainer,
+                    borderWidth: 1,
+                    borderColor: 'rgba(255,255,255,0.06)',
+                  }}
+                >
+                  <Ionicons name="add-circle-outline" size={18} color={colors.primary} />
+                  <Text style={{ flex: 1, color: colors.onSurfaceVariant, fontSize: 12, fontFamily: 'Inter' }}>
+                    Tap + at the top right to add this show to your library and track episodes.
+                  </Text>
+                </View>
+              )}
+
+              {/* Play Next inline button — library items only */}
+              {hasLocalData && nextEpisode && !allWatched && (
                 <Pressable
                   style={({ pressed }) => [
                     styles.playNextButton,
@@ -1081,8 +1183,8 @@ export default function ShowDetailScreen() {
                 </Pressable>
               )}
 
-              {/* Mark All Watched */}
-              {!allWatched && !seasonLoading && season.episodes.length > 0 && (
+              {/* Mark All Watched — library items only */}
+              {hasLocalData && !allWatched && !seasonLoading && season.episodes.length > 0 && (
                 <Pressable
                   style={({ pressed }) => [
                     styles.batchButton,
@@ -1157,34 +1259,38 @@ export default function ShowDetailScreen() {
                         </Text>
                       </View>
 
-                      {/* Check toggle */}
-                      <Pressable
-                        hitSlop={8}
-                        onPress={() => canToggle && handleToggleEpisode(ep)}
-                        disabled={isPending || !canToggle}
-                        style={styles.episodeCheckArea}
-                      >
-                        {!aired && !isWatched && daysUntil !== null ? (
-                          <Text style={styles.daysUntilText}>{daysUntil}d</Text>
-                        ) : (
-                          <View
-                            style={[
-                              styles.episodeCheck,
-                              isWatched && styles.episodeCheckActive,
-                            ]}
-                          >
-                            {isPending ? (
-                              <ActivityIndicator size="small" color={colors.primary} />
-                            ) : (
-                              <Ionicons
-                                name={isWatched ? 'checkmark' : 'ellipse-outline'}
-                                size={20}
-                                color={isWatched ? colors.primary : colors.onSurfaceVariant}
-                              />
-                            )}
-                          </View>
-                        )}
-                      </Pressable>
+                      {/* Check toggle (library items only) */}
+                      {hasLocalData ? (
+                        <Pressable
+                          hitSlop={8}
+                          onPress={() => canToggle && handleToggleEpisode(ep)}
+                          disabled={isPending || !canToggle}
+                          style={styles.episodeCheckArea}
+                        >
+                          {!aired && !isWatched && daysUntil !== null ? (
+                            <Text style={styles.daysUntilText}>{daysUntil}d</Text>
+                          ) : (
+                            <View
+                              style={[
+                                styles.episodeCheck,
+                                isWatched && styles.episodeCheckActive,
+                              ]}
+                            >
+                              {isPending ? (
+                                <ActivityIndicator size="small" color={colors.primary} />
+                              ) : (
+                                <Ionicons
+                                  name={isWatched ? 'checkmark' : 'ellipse-outline'}
+                                  size={20}
+                                  color={isWatched ? colors.primary : colors.onSurfaceVariant}
+                                />
+                              )}
+                            </View>
+                          )}
+                        </Pressable>
+                      ) : !aired && daysUntil !== null ? (
+                        <Text style={styles.daysUntilText}>{daysUntil}d</Text>
+                      ) : null}
                     </Pressable>
                   )
                 })}
@@ -1202,6 +1308,7 @@ export default function ShowDetailScreen() {
         episode={selectedEpisode}
         seasonNumber={resolvedSeason}
         tmdbId={resolvedTmdbId}
+        canTrack={hasLocalData}
         onClose={handleCloseModal}
         onToggleWatched={handleModalToggle}
         isPending={selectedEpisode ? pendingEpisodeKeys.has(`${selectedEpisode.episodeNumber}`) : false}

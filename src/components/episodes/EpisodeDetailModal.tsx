@@ -19,6 +19,7 @@ interface EpisodeDetailModalProps {
   episode: EpisodeWithStatus | null
   seasonNumber: number
   tmdbId?: number | null
+  canTrack?: boolean
   onClose: () => void
   onToggleWatched: (episode: EpisodeWithStatus) => void
   isPending: boolean
@@ -30,6 +31,7 @@ export default function EpisodeDetailModal({
   episode,
   seasonNumber,
   tmdbId = null,
+  canTrack = true,
   onClose,
   onToggleWatched,
   isPending,
@@ -293,40 +295,42 @@ export default function EpisodeDetailModal({
           </View>
         </ScrollView>
 
-        {/* Mark Watched / Unwatched button */}
-        <View style={styles.actionBar}>
-          <Pressable
-            style={({ pressed }) => [
-              styles.actionButton,
-              episode.watched && styles.actionButtonUnwatch,
-              !isAired && !episode.watched && styles.actionButtonForce,
-              pressed && { opacity: 0.85 },
-            ]}
-            onPress={handleToggle}
-            disabled={isPending}
-          >
-            <Ionicons
-              name={episode.watched ? 'close-circle-outline' : isPending ? 'hourglass-outline' : 'checkmark-circle'}
-              size={20}
-              color={episode.watched ? colors.onSurface : colors.onPrimary}
-            />
-            <Text
-              style={[
-                styles.actionButtonText,
-                episode.watched && styles.actionButtonTextUnwatch,
-                !isAired && !episode.watched && styles.actionButtonTextForce,
+        {/* Mark Watched / Unwatched button (library items only) */}
+        {canTrack ? (
+          <View style={styles.actionBar}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.actionButton,
+                episode.watched && styles.actionButtonUnwatch,
+                !isAired && !episode.watched && styles.actionButtonForce,
+                pressed && { opacity: 0.85 },
               ]}
+              onPress={handleToggle}
+              disabled={isPending}
             >
-              {isPending
-                ? 'Updating...'
-                : episode.watched
-                  ? 'Mark Unwatched'
-                  : !isAired
-                    ? 'Force Mark Watched'
-                    : 'Mark Watched'}
-            </Text>
-          </Pressable>
-        </View>
+              <Ionicons
+                name={episode.watched ? 'close-circle-outline' : isPending ? 'hourglass-outline' : 'checkmark-circle'}
+                size={20}
+                color={episode.watched ? colors.onSurface : colors.onPrimary}
+              />
+              <Text
+                style={[
+                  styles.actionButtonText,
+                  episode.watched && styles.actionButtonTextUnwatch,
+                  !isAired && !episode.watched && styles.actionButtonTextForce,
+                ]}
+              >
+                {isPending
+                  ? 'Updating...'
+                  : episode.watched
+                    ? 'Mark Unwatched'
+                    : !isAired
+                      ? 'Force Mark Watched'
+                      : 'Mark Watched'}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
       </View>
     </Modal>
   )
