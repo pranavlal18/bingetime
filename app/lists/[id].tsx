@@ -1,9 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Alert,
+  Keyboard,
+  KeyboardAvoidingView,
   Modal,
   View,
   Text,
+  TextInput,
   ScrollView,
   Pressable,
   ActivityIndicator,
@@ -21,11 +24,24 @@ import { useFriendships } from '@/lib/queries/friends'
 import {
   useAddSharedListMember,
   useDeleteSharedList,
+  useDeleteSharedListMessage,
   useRemoveSharedListItem,
+  useSendSharedListMessage,
   useSharedListDetail,
+  useSharedListMessages,
   useToggleSharedListVote,
 } from '@/lib/queries/sharedLists'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
+
+function formatMessageTime(iso: string): string {
+  const date = new Date(iso)
+  const diffMin = Math.floor((Date.now() - date.getTime()) / 60000)
+  if (diffMin < 1) return 'Just now'
+  if (diffMin < 60) return `${diffMin}m ago`
+  const diffHr = Math.floor(diffMin / 60)
+  if (diffHr < 24) return `${diffHr}h ago`
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+}
 
 export default function SharedListDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -34,13 +50,65 @@ export default function SharedListDetailScreen() {
   const insets = useSafeAreaInsets()
 
   const { data, isLoading } = useSharedListDetail(id ?? '')
+  const {
+    data: messages = [],
+    isLoading: messagesLoading,
+    isError: messagesError,
+  } = useSharedListMessages(id ?? '')
   const { data: friendships } = useFriendships()
   const addMember = useAddSharedListMember()
   const toggleVote = useToggleSharedListVote()
   const removeItem = useRemoveSharedListItem()
   const deleteList = useDeleteSharedList()
+  const sendMessage = useSendSharedListMessage()
+  const deleteMessage = useDeleteSharedListMessage()
 
   const [showInvite, setShowInvite] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [keyboardOpen, setKeyboardOpen] = useState(false)
+  const scrollRef = useRef<ScrollView>(null)
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true))
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false))
+    return () => {
+      showSub.remove()
+      hideSub.remove()
+    }
+  }, [])
+
+  const handleSendMessage = async () => {
+    if (!id) return
+    const clean = draft.trim()
+    if (!clean || sendMessage.isPending) return
+    try {
+      await sendMessage.mutateAsync({ listId: id, body: clean })
+      hapticSuccess()
+      setDraft('')
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80)
+    } catch (err) {
+      Toast.show({
+        type: 'error',
+        text1: 'Could not send message',
+        text2: err instanceof Error ? err.message : 'Try again.',
+      })
+    }
+  }
+
+  const handleDeleteMessage = (messageId: string) => {
+    if (!id) return
+    Alert.alert('Delete message', 'Remove this message from the discussion?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => {
+          hapticLight()
+          deleteMessage.mutate({ listId: id, messageId })
+        },
+      },
+    ])
+  }
 
   const list = data?.list
   const members = data?.members ?? []
@@ -102,7 +170,10 @@ export default function SharedListDetailScreen() {
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <KeyboardAvoidingView
+      style={[styles.container, { backgroundColor: colors.background }]}
+      behavior="padding"
+    >
       <Stack.Screen options={{ headerShown: false }} />
 
       <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
@@ -132,7 +203,10 @@ export default function SharedListDetailScreen() {
         <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />
       ) : (
         <ScrollView
-          contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 40, gap: 16 }}
+          ref={scrollRef}
+          style={{ flex: 1 }}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ padding: 20, paddingBottom: 24, gap: 16 }}
           showsVerticalScrollIndicator={false}
         >
           {list?.description ? (
@@ -187,11 +261,14 @@ export default function SharedListDetailScreen() {
                     key={item.id}
                     onPress={() => {
                       hapticLight()
-                      router.push(
-                        item.media_type === 'show'
-                          ? (`/show/${item.tmdb_id}` as any)
-                          : (`/movie/${item.tmdb_id}` as any)
-                      )
+                      router.push({
+                        pathname: item.media_type === 'show' ? '/show/[id]' : '/movie/[id]',
+                        params: {
+                          id: String(item.tmdb_id),
+                          title: item.title,
+                          poster: item.poster_path ?? '',
+                        },
+                      } as any)
                     }}
                     style={[
                       styles.itemCard,
@@ -267,7 +344,161 @@ export default function SharedListDetailScreen() {
               })}
             </View>
           )}
+
+          {/* Discussion / Chat Section */}
+          <View style={styles.chatSection}>
+            <View style={styles.chatHeader}>
+              <Ionicons name="chatbubble-ellipses-outline" size={16} color={colors.primary} />
+              <Text style={[styles.chatSectionTitle, { color: colors.onSurface }]}>
+                Discussion
+              </Text>
+              {messages.length > 0 && (
+                <View style={[styles.chatCountBadge, { backgroundColor: colors.surfaceContainer }]}>
+                  <Text style={[styles.chatCountText, { color: colors.onSurfaceVariant }]}>
+                    {messages.length}
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            {messagesLoading ? (
+              <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 12 }} />
+            ) : messagesError ? (
+              <View
+                style={[
+                  styles.chatEmptyBox,
+                  { backgroundColor: colors.surfaceContainer, borderColor: 'rgba(255,255,255,0.06)' },
+                ]}
+              >
+                <Text style={[styles.chatEmptyText, { color: colors.onSurfaceVariant }]}>
+                  Discussion is unavailable right now.
+                </Text>
+              </View>
+            ) : messages.length === 0 ? (
+              <View
+                style={[
+                  styles.chatEmptyBox,
+                  { backgroundColor: colors.surfaceContainer, borderColor: 'rgba(255,255,255,0.06)' },
+                ]}
+              >
+                <Text style={[styles.chatEmptyText, { color: colors.onSurfaceVariant }]}>
+                  No messages yet. Ask "9pm tonight?" or drop a quick note below.
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.chatMessages}>
+                {messages.map((msg) => {
+                  const isMine = msg.sender_id === user?.id
+                  const canDelete = isMine || isOwner
+                  const senderLabel = isMine
+                    ? 'You'
+                    : msg.sender_profile?.username
+                      ? `@${msg.sender_profile.username}`
+                      : msg.sender_profile?.display_name || 'Friend'
+
+                  return (
+                    <View
+                      key={msg.id}
+                      style={[
+                        styles.msgBubble,
+                        isMine ? styles.msgBubbleMine : styles.msgBubbleOther,
+                        {
+                          backgroundColor: isMine
+                            ? colors.surfaceContainerHighest
+                            : colors.surfaceContainer,
+                          borderColor: isMine ? colors.primary : 'rgba(255,255,255,0.06)',
+                        },
+                      ]}
+                    >
+                      <View style={styles.msgTopRow}>
+                        <Text
+                          style={[
+                            styles.msgAuthor,
+                            { color: isMine ? colors.primary : colors.onSurfaceVariant },
+                          ]}
+                        >
+                          {senderLabel}
+                        </Text>
+                        <View style={styles.msgMetaRight}>
+                          <Text style={[styles.msgTime, { color: colors.outline }]}>
+                            {formatMessageTime(msg.created_at)}
+                          </Text>
+                          {canDelete && (
+                            <Pressable
+                              onPress={() => handleDeleteMessage(msg.id)}
+                              hitSlop={8}
+                            >
+                              <Ionicons name="trash-outline" size={13} color={colors.outline} />
+                            </Pressable>
+                          )}
+                        </View>
+                      </View>
+                      <Text style={[styles.msgBody, { color: colors.onSurface }]}>
+                        {msg.body}
+                      </Text>
+                    </View>
+                  )
+                })}
+              </View>
+            )}
+          </View>
         </ScrollView>
+      )}
+
+      {/* Pinned Discussion Composer */}
+      {!isLoading && !!list && (
+        <View
+          style={[
+            styles.composerBar,
+            {
+              backgroundColor: colors.surfaceContainer,
+              borderTopColor: 'rgba(255,255,255,0.08)',
+              paddingBottom: keyboardOpen ? 10 : Math.max(insets.bottom, 12),
+            },
+          ]}
+        >
+          <TextInput
+            value={draft}
+            onChangeText={setDraft}
+            placeholder='Comment on list (e.g. "9pm tonight?")'
+            placeholderTextColor={colors.outline}
+            maxLength={300}
+            multiline
+            onFocus={() =>
+              setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150)
+            }
+            style={[
+              styles.composerInput,
+              {
+                backgroundColor: colors.surfaceContainerHighest,
+                color: colors.onSurface,
+              },
+            ]}
+          />
+          <Pressable
+            onPress={handleSendMessage}
+            disabled={!draft.trim() || sendMessage.isPending}
+            accessibilityLabel="Send message"
+            style={[
+              styles.sendBtn,
+              {
+                backgroundColor: draft.trim()
+                  ? colors.primary
+                  : colors.surfaceContainerHighest,
+              },
+            ]}
+          >
+            {sendMessage.isPending ? (
+              <ActivityIndicator size="small" color={colors.onPrimary} />
+            ) : (
+              <Ionicons
+                name="send"
+                size={16}
+                color={draft.trim() ? colors.onPrimary : colors.onSurfaceVariant}
+              />
+            )}
+          </Pressable>
+        </View>
       )}
 
       {/* Invite Friend Modal */}
@@ -321,7 +552,7 @@ export default function SharedListDetailScreen() {
           </Pressable>
         </Pressable>
       </Modal>
-    </View>
+    </KeyboardAvoidingView>
   )
 }
 
@@ -358,7 +589,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   inviteChipText: { fontFamily: 'Inter', fontSize: 12, fontWeight: '700' },
-  empty: { alignItems: 'center', paddingTop: 56, paddingHorizontal: 24, gap: 8 },
+  empty: { alignItems: 'center', paddingTop: 28, paddingBottom: 12, paddingHorizontal: 24, gap: 8 },
   emptyTitle: { fontFamily: 'Inter', fontSize: 17, fontWeight: '700' },
   emptySub: { fontFamily: 'Inter', fontSize: 13, textAlign: 'center', lineHeight: 19 },
   itemCard: {
@@ -416,4 +647,110 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   inviteName: { fontFamily: 'Inter', fontSize: 15, fontWeight: '600' },
+  chatSection: {
+    gap: 10,
+    paddingTop: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(255,255,255,0.08)',
+  },
+  chatHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingTop: 8,
+  },
+  chatSectionTitle: {
+    fontFamily: 'Inter',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  chatCountBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  chatCountText: {
+    fontFamily: 'Inter',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  chatEmptyBox: {
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  chatEmptyText: {
+    fontFamily: 'Inter',
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  chatMessages: {
+    gap: 8,
+  },
+  msgBubble: {
+    maxWidth: '88%',
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    gap: 4,
+  },
+  msgBubbleMine: {
+    alignSelf: 'flex-end',
+    borderBottomRightRadius: 4,
+  },
+  msgBubbleOther: {
+    alignSelf: 'flex-start',
+    borderBottomLeftRadius: 4,
+  },
+  msgTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  msgAuthor: {
+    fontFamily: 'Inter',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  msgMetaRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  msgTime: {
+    fontFamily: 'Inter',
+    fontSize: 10,
+  },
+  msgBody: {
+    fontFamily: 'Inter',
+    fontSize: 14,
+    lineHeight: 19,
+  },
+  composerBar: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  composerInput: {
+    flex: 1,
+    minHeight: 40,
+    maxHeight: 96,
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    fontFamily: 'Inter',
+    fontSize: 14,
+  },
+  sendBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 })

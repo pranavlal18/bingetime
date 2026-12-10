@@ -62,7 +62,14 @@ const OTT_PLATFORM_CHIPS = [
 ] as const
 
 export default function MovieDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>()
+  const { id, title: paramTitle, poster: paramPoster } = useLocalSearchParams<{
+    id: string
+    title?: string
+    poster?: string
+  }>()
+  const rawId = Array.isArray(id) ? id[0] : (id ?? '')
+  const fallbackTitle = Array.isArray(paramTitle) ? paramTitle[0] : paramTitle
+  const fallbackPoster = Array.isArray(paramPoster) ? paramPoster[0] : paramPoster
   const insets = useSafeAreaInsets()
   const scrollY = useRef(new Animated.Value(0)).current
   const { colors } = useTheme()
@@ -408,9 +415,9 @@ export default function MovieDetailScreen() {
 }), [colors])
 
   // Detect if the id param is a TMDb ID (numeric) vs a UUID
-  const isTmdbIdParam = /^\d+$/.test(id)
+  const isTmdbIdParam = /^\d+$/.test(rawId)
 
-  const { data: movie, isLoading, error, refetch } = useMovie(id)
+  const { data: movie, isLoading, error, refetch } = useMovie(rawId)
   const toggleWatchedMutation = useToggleMovieWatched()
   const setWatchMediumMutation = useSetMovieWatchMedium()
   const toggleFavoriteMutation = useToggleMovieFavorite()
@@ -418,9 +425,14 @@ export default function MovieDetailScreen() {
   const autoHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Resolve TMDb ID — either from the DB record or directly from the param
-  const resolvedTmdbId = movie?.tmdb_id ?? (isTmdbIdParam ? parseInt(id, 10) : null)
+  const resolvedTmdbId = movie?.tmdb_id ?? (isTmdbIdParam ? parseInt(rawId, 10) : null)
 
-  const { data: tmdbDetails, isLoading: tmdbLoading } = useQuery({
+  const {
+    data: tmdbDetails,
+    isLoading: tmdbLoading,
+    isError: tmdbError,
+    refetch: refetchTmdb,
+  } = useQuery({
     queryKey: ['tmdb', 'movie-details', resolvedTmdbId],
     queryFn: () => getMovieDetails(resolvedTmdbId!),
     enabled: !!resolvedTmdbId,
@@ -428,21 +440,31 @@ export default function MovieDetailScreen() {
     retry: 1,
   })
 
-  const { data: credits, isLoading: castLoading } = useTitleCredits(resolvedTmdbId, 'movie')
+  const { data: credits, isLoading: castLoading, refetch: refetchCredits } = useTitleCredits(
+    resolvedTmdbId,
+    'movie'
+  )
 
   const backdropUrl = tmdbDetails ? getImageUrl(tmdbDetails.backdrop_path ?? null, 'w780') : null
   const posterUrl = getImageUrl(movie?.poster_path ?? null, 'w342')
   const tmdbPosterUrl = tmdbDetails ? getImageUrl(tmdbDetails.poster_path ?? null, 'w342') : null
-  const displayPoster = posterUrl || tmdbPosterUrl
+  const paramPosterUrl = fallbackPoster ? getImageUrl(fallbackPoster, 'w342') : null
+  const displayPoster = posterUrl || tmdbPosterUrl || paramPosterUrl
 
   const year = movie?.release_date?.slice(0, 4) || tmdbDetails?.release_date?.slice(0, 4) || null
-  const runtime = movie?.runtime || tmdbDetails?.runtime || null
-  const runtimeDisplay = runtime ? `${Math.floor(runtime / 60)}h ${runtime % 60}m` : null
+  const runtimeMinutes = movie?.runtime
+    ? movie.runtime > 600
+      ? Math.round(movie.runtime / 60)
+      : movie.runtime
+    : tmdbDetails?.runtime ?? null
+  const runtimeDisplay = runtimeMinutes
+    ? `${Math.floor(runtimeMinutes / 60)}h ${runtimeMinutes % 60}m`
+    : null
   const isWatched = movie?.watched ?? false
   const watchMedium = movie?.watch_medium ?? null
   const activeVenue = WATCH_VENUE_OPTIONS.find((v) => v.key === watchMedium) ?? null
   const overview = tmdbDetails?.overview || 'No overview available.'
-  const displayTitle = movie?.title || tmdbDetails?.title || 'Unknown'
+  const displayTitle = movie?.title || tmdbDetails?.title || fallbackTitle || 'Unknown'
 
   useEffect(() => {
     return () => {
@@ -483,7 +505,8 @@ export default function MovieDetailScreen() {
   }, [])
 
   // ── Loading ──
-  const isFallbackLoading = !movie && !isLoading && isTmdbIdParam && tmdbLoading
+  const hasFallbackPreview = Boolean(fallbackTitle || fallbackPoster)
+  const isFallbackLoading = !movie && !isLoading && isTmdbIdParam && tmdbLoading && !hasFallbackPreview
   if (isLoading || isFallbackLoading) {
     return (
       <View style={[styles.container, styles.centered, { paddingTop: insets.top }]}>
@@ -493,13 +516,21 @@ export default function MovieDetailScreen() {
   }
 
   // ── Error ──
-  // UUID param failed in DB, or TMDB fallback also failed
+  // UUID param failed in DB, or TMDB fallback also failed without preview metadata
   const isRealDbError = error && !movie && !isTmdbIdParam
-  const isFallbackError = !movie && !tmdbDetails && isTmdbIdParam && !tmdbLoading
+  const isFallbackError = !movie && !tmdbDetails && isTmdbIdParam && !tmdbLoading && !hasFallbackPreview
   if (isRealDbError || isFallbackError) {
     return (
       <View style={[styles.container, { paddingTop: insets.top }]}>
-        <ErrorState title="Could not load movie details" onRetry={refetch} onGoBack={handleBack} />
+        <ErrorState
+          title="Could not load movie details"
+          onRetry={() => {
+            refetch()
+            refetchTmdb()
+            refetchCredits()
+          }}
+          onGoBack={handleBack}
+        />
       </View>
     )
   }
@@ -565,7 +596,7 @@ export default function MovieDetailScreen() {
                 tmdbId={resolvedTmdbId}
                 mediaType="movie"
                 title={displayTitle}
-                posterPath={movie?.poster_path || tmdbDetails?.poster_path || null}
+                posterPath={movie?.poster_path || tmdbDetails?.poster_path || fallbackPoster || null}
                 year={year}
                 inLibrary={movie?.is_watchlist ?? false}
                 libraryId={movie?.id}
@@ -800,13 +831,41 @@ export default function MovieDetailScreen() {
             tmdbId={resolvedTmdbId}
             mediaType="movie"
             title={displayTitle}
-            posterPath={movie?.poster_path || tmdbDetails?.poster_path || null}
+            posterPath={movie?.poster_path || tmdbDetails?.poster_path || fallbackPoster || null}
           />
 
           {/* ── Overview ── */}
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Overview</Text>
-            <Text style={styles.overviewText}>{overview}</Text>
+            {tmdbError && !tmdbDetails ? (
+              <View style={{ gap: 10 }}>
+                <Text style={styles.overviewText}>
+                  Could not load movie details from TMDb. If you're on mobile data / ISP DNS that blocks TMDb, try Private DNS (1.1.1.1 / dns.google) or Wi-Fi.
+                </Text>
+                <Pressable
+                  onPress={() => {
+                    hapticLight()
+                    refetchTmdb()
+                    refetchCredits()
+                  }}
+                  style={{
+                    alignSelf: 'flex-start',
+                    paddingHorizontal: 14,
+                    paddingVertical: 8,
+                    borderRadius: 999,
+                    backgroundColor: colors.primary,
+                  }}
+                >
+                  <Text style={{ color: colors.onPrimary, fontSize: 12, fontWeight: '700' }}>
+                    Retry TMDb
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
+              <Text style={styles.overviewText}>
+                {tmdbLoading ? 'Loading overview...' : overview}
+              </Text>
+            )}
           </View>
 
           {/* ── Details grid ── */}

@@ -5,7 +5,13 @@ import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { sharedListKeys } from './keys'
 import { fetchOrEnsureMyProfile } from './friends'
-import type { SharedList, SharedListItem, SharedListMember, UserProfile } from '@/types'
+import type {
+  SharedList,
+  SharedListItem,
+  SharedListMember,
+  SharedListMessage,
+  UserProfile,
+} from '@/types'
 
 export function useSharedLists() {
   const { user } = useAuth()
@@ -260,6 +266,122 @@ export function useDeleteSharedList() {
     },
     onSuccess: () => {
       if (user?.id) qc.invalidateQueries({ queryKey: sharedListKeys.list(user.id) })
+    },
+  })
+}
+
+export function useSharedListMessages(listId: string) {
+  const { user } = useAuth()
+
+  return useQuery({
+    queryKey: sharedListKeys.messages(listId),
+    queryFn: async (): Promise<SharedListMessage[]> => {
+      const { data, error } = await supabase
+        .from('shared_list_messages')
+        .select(`
+          id,
+          list_id,
+          sender_id,
+          body,
+          created_at,
+          sender_profile:user_profiles!shared_list_messages_sender_id_fkey(id, username, display_name, share_activity)
+        `)
+        .eq('list_id', listId)
+        .order('created_at', { ascending: false })
+        .limit(50)
+
+      if (error) throw new Error(error.message)
+
+      return (data ?? [])
+        .map((m: any) => ({
+          id: m.id,
+          list_id: m.list_id,
+          sender_id: m.sender_id,
+          body: m.body,
+          created_at: m.created_at,
+          sender_profile: Array.isArray(m.sender_profile)
+            ? m.sender_profile[0]
+            : m.sender_profile,
+        }))
+        .reverse()
+    },
+    enabled: !!user?.id && !!listId,
+    staleTime: 1000 * 15,
+  })
+}
+
+export function useSendSharedListMessage() {
+  const { user } = useAuth()
+  const qc = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (input: { listId: string; body: string }): Promise<SharedListMessage> => {
+      if (!user?.id) throw new Error('Not signed in')
+      await fetchOrEnsureMyProfile(user.id, user.email)
+
+      const clean = input.body.trim()
+      if (!clean) throw new Error('Message cannot be empty')
+      if (clean.length > 300) throw new Error('Message must be 300 characters or fewer')
+
+      const { data, error } = await supabase
+        .from('shared_list_messages')
+        .insert({
+          list_id: input.listId,
+          sender_id: user.id,
+          body: clean,
+        })
+        .select(`
+          id,
+          list_id,
+          sender_id,
+          body,
+          created_at,
+          sender_profile:user_profiles!shared_list_messages_sender_id_fkey(id, username, display_name, share_activity)
+        `)
+        .single()
+
+      if (error) throw new Error(error.message)
+
+      const row = data as any
+      return {
+        id: row.id,
+        list_id: row.list_id,
+        sender_id: row.sender_id,
+        body: row.body,
+        created_at: row.created_at,
+        sender_profile: Array.isArray(row.sender_profile)
+          ? row.sender_profile[0]
+          : row.sender_profile,
+      }
+    },
+    onSuccess: (created, vars) => {
+      qc.setQueryData<SharedListMessage[]>(sharedListKeys.messages(vars.listId), (prev) => {
+        const list = prev ?? []
+        if (list.some((m) => m.id === created.id)) return list
+        return [...list, created].slice(-50)
+      })
+      qc.invalidateQueries({ queryKey: sharedListKeys.messages(vars.listId) })
+      if (user?.id) qc.invalidateQueries({ queryKey: sharedListKeys.list(user.id) })
+    },
+  })
+}
+
+export function useDeleteSharedListMessage() {
+  const qc = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (input: { listId: string; messageId: string }) => {
+      const { error } = await supabase
+        .from('shared_list_messages')
+        .delete()
+        .eq('id', input.messageId)
+      if (error) throw new Error(error.message)
+    },
+    onSuccess: (_d, vars) => {
+      qc.setQueryData<SharedListMessage[]>(sharedListKeys.messages(vars.listId), (prev) =>
+        (prev ?? []).filter((m) => m.id !== vars.messageId)
+      )
+      qc.invalidateQueries({ queryKey: sharedListKeys.messages(vars.listId) })
     },
   })
 }

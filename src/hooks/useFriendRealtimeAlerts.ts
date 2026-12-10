@@ -122,6 +122,25 @@ export function useFriendRealtimeAlerts() {
           qc.invalidateQueries({ queryKey: sharedListKeys.list(uid) })
         }
       )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'shared_list_messages',
+        },
+        (payload) => {
+          const listId =
+            (payload.new as { list_id?: string } | null)?.list_id ??
+            (payload.old as { list_id?: string } | null)?.list_id
+          if (listId) {
+            qc.invalidateQueries({ queryKey: sharedListKeys.messages(listId) })
+          } else {
+            qc.invalidateQueries({ queryKey: sharedListKeys.all })
+          }
+          qc.invalidateQueries({ queryKey: sharedListKeys.list(uid) })
+        }
+      )
       .subscribe()
 
     return () => {

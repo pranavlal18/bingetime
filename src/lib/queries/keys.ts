@@ -62,4 +62,5 @@ export const sharedListKeys = {
   all: ['shared-lists'] as const,
   list: (userId: string) => ['shared-lists', 'list', userId] as const,
   detail: (listId: string) => ['shared-lists', 'detail', listId] as const,
+  messages: (listId: string) => ['shared-lists', 'messages', listId] as const,
 }

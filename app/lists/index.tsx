@@ -6,6 +6,7 @@ import {
   Pressable,
   TextInput,
   Modal,
+  KeyboardAvoidingView,
   ActivityIndicator,
   StyleSheet,
 } from 'react-native'
@@ -147,86 +148,104 @@ export default function SharedListsScreen() {
         onRequestClose={() => setShowCreate(false)}
       >
         <Pressable style={styles.backdrop} onPress={() => setShowCreate(false)}>
-          <Pressable
-            style={[styles.sheet, { backgroundColor: colors.surfaceContainer }]}
-            onPress={(e) => e.stopPropagation()}
+          <KeyboardAvoidingView
+            behavior="padding"
+            style={styles.keyboardAvoid}
           >
-            <View style={styles.handle} />
-            <Text style={[styles.sheetTitle, { color: colors.onSurface }]}>New Shared List</Text>
-
-            <TextInput
-              value={name}
-              onChangeText={setName}
-              placeholder="List name (e.g. Friday Movie Night)"
-              placeholderTextColor={colors.outline}
-              maxLength={60}
-              style={[
-                styles.input,
-                { backgroundColor: colors.surfaceContainerHighest, color: colors.onSurface },
-              ]}
-            />
-            <TextInput
-              value={description}
-              onChangeText={setDescription}
-              placeholder="Description (optional)"
-              placeholderTextColor={colors.outline}
-              maxLength={200}
-              style={[
-                styles.input,
-                { backgroundColor: colors.surfaceContainerHighest, color: colors.onSurface },
-              ]}
-            />
-
-            {acceptedFriends.length > 0 && (
-              <>
-                <Text style={[styles.inviteLabel, { color: colors.onSurfaceVariant }]}>
-                  Invite friends (optional)
-                </Text>
-                <ScrollView style={{ maxHeight: 170, marginBottom: 14 }}>
-                  {acceptedFriends.map((f) => {
-                    const picked = memberIds.includes(f.friend.id)
-                    return (
-                      <Pressable
-                        key={f.id}
-                        onPress={() => toggleMember(f.friend.id)}
-                        style={styles.memberRow}
-                      >
-                        <Text style={[styles.memberName, { color: colors.onSurface }]}>
-                          {f.friend.display_name || f.friend.username}{' '}
-                          <Text style={{ color: colors.onSurfaceVariant }}>@{f.friend.username}</Text>
-                        </Text>
-                        <Ionicons
-                          name={picked ? 'checkmark-circle' : 'ellipse-outline'}
-                          size={20}
-                          color={picked ? colors.primary : colors.outlineVariant}
-                        />
-                      </Pressable>
-                    )
-                  })}
-                </ScrollView>
-              </>
-            )}
-
             <Pressable
-              onPress={handleCreate}
-              disabled={!name.trim() || createList.isPending}
-              style={[
-                styles.createBtn,
-                {
-                  backgroundColor: name.trim() ? colors.primary : colors.surfaceContainerHighest,
-                },
-              ]}
+              style={[styles.sheet, { backgroundColor: colors.surfaceContainer }]}
+              onPress={(e) => e.stopPropagation()}
             >
-              <Text
-                style={[
-                  styles.createBtnText,
-                  { color: name.trim() ? colors.onPrimary : colors.onSurfaceVariant },
-                ]}
+              <View style={styles.handle} />
+              <Text style={[styles.sheetTitle, { color: colors.onSurface }]}>New Shared List</Text>
+
+              <ScrollView
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                bounces={false}
+                contentContainerStyle={styles.sheetScrollContent}
               >
-                {createList.isPending ? 'Creating...' : 'Create List'}
-              </Text>
+                <TextInput
+                  value={name}
+                  onChangeText={setName}
+                  placeholder="List name (e.g. Friday Movie Night)"
+                  placeholderTextColor={colors.outline}
+                  maxLength={60}
+                  style={[
+                    styles.input,
+                    { backgroundColor: colors.surfaceContainerHighest, color: colors.onSurface },
+                  ]}
+                />
+                <TextInput
+                  value={description}
+                  onChangeText={setDescription}
+                  placeholder="Description (optional)"
+                  placeholderTextColor={colors.outline}
+                  maxLength={200}
+                  style={[
+                    styles.input,
+                    { backgroundColor: colors.surfaceContainerHighest, color: colors.onSurface },
+                  ]}
+                />
+
+                {acceptedFriends.length > 0 && (
+                  <>
+                    <Text style={[styles.inviteLabel, { color: colors.onSurfaceVariant }]}>
+                      Invite friends (optional)
+                    </Text>
+                    <ScrollView
+                      style={{ maxHeight: 150, marginBottom: 4 }}
+                      keyboardShouldPersistTaps="handled"
+                      nestedScrollEnabled
+                    >
+                      {acceptedFriends.map((f) => {
+                        const picked = memberIds.includes(f.friend.id)
+                        return (
+                          <Pressable
+                            key={f.id}
+                            onPress={() => toggleMember(f.friend.id)}
+                            style={styles.memberRow}
+                          >
+                            <Text style={[styles.memberName, { color: colors.onSurface }]}>
+                              {f.friend.display_name || f.friend.username}{' '}
+                              <Text style={{ color: colors.onSurfaceVariant }}>
+                                @{f.friend.username}
+                              </Text>
+                            </Text>
+                            <Ionicons
+                              name={picked ? 'checkmark-circle' : 'ellipse-outline'}
+                              size={20}
+                              color={picked ? colors.primary : colors.outlineVariant}
+                            />
+                          </Pressable>
+                        )
+                      })}
+                    </ScrollView>
+                  </>
+                )}
+
+                <Pressable
+                  onPress={handleCreate}
+                  disabled={!name.trim() || createList.isPending}
+                  style={[
+                    styles.createBtn,
+                    {
+                      backgroundColor: name.trim() ? colors.primary : colors.surfaceContainerHighest,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.createBtnText,
+                      { color: name.trim() ? colors.onPrimary : colors.onSurfaceVariant },
+                    ]}
+                  >
+                    {createList.isPending ? 'Creating...' : 'Create List'}
+                  </Text>
+                </Pressable>
+              </ScrollView>
             </Pressable>
-          </Pressable>
+          </KeyboardAvoidingView>
         </Pressable>
       </Modal>
     </View>
@@ -285,11 +304,20 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'flex-end',
   },
+  keyboardAvoid: {
+    width: '100%',
+    maxHeight: '90%',
+  },
   sheet: {
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
     gap: 12,
+    maxHeight: '100%',
+  },
+  sheetScrollContent: {
+    gap: 12,
+    paddingBottom: 4,
   },
   handle: {
     width: 36,

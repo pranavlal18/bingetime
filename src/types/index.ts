@@ -389,6 +389,15 @@ export interface SharedListItem {
   added_by_profile?: UserProfile | null
 }
 
+export interface SharedListMessage {
+  id: string
+  list_id: string
+  sender_id: string
+  body: string
+  created_at: string
+  sender_profile?: UserProfile | null
+}
+
 export interface FriendRecommendation {
   id: string
   sender_id: string

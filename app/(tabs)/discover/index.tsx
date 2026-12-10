@@ -345,11 +345,14 @@ export default function DiscoverScreen() {
                     key={`${ev.friend_id}-${ev.media_type}-${ev.tmdb_id}-${idx}`}
                     onPress={() => {
                       hapticLight()
-                      router.push(
-                        ev.media_type === 'show'
-                          ? (`/show/${ev.tmdb_id}` as any)
-                          : (`/movie/${ev.tmdb_id}` as any)
-                      )
+                      router.push({
+                        pathname: ev.media_type === 'show' ? '/show/[id]' : '/movie/[id]',
+                        params: {
+                          id: String(ev.tmdb_id),
+                          title: ev.title,
+                          poster: ev.poster_path ?? '',
+                        },
+                      } as any)
                     }}
                     style={{ width: 100 }}
                   >

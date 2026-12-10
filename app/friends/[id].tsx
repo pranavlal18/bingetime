@@ -46,9 +46,14 @@ function PosterShelf({
               onPress={() => {
                 hapticLight()
                 const routeId = item.tmdb_id ? String(item.tmdb_id) : item.id
-                router.push(
-                  item.media_type === 'show' ? (`/show/${routeId}` as any) : (`/movie/${routeId}` as any)
-                )
+                router.push({
+                  pathname: item.media_type === 'show' ? '/show/[id]' : '/movie/[id]',
+                  params: {
+                    id: routeId,
+                    title: item.title,
+                    poster: item.poster_path ?? '',
+                  },
+                } as any)
               }}
               style={{ width: 104 }}
             >

@@ -6,6 +6,7 @@ import {
   Pressable,
   TextInput,
   ScrollView,
+  KeyboardAvoidingView,
   ActivityIndicator,
   StyleSheet,
 } from 'react-native'
@@ -80,10 +81,14 @@ export const RecommendModal = memo(function RecommendModal({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable
-          style={[styles.sheet, { backgroundColor: colors.surfaceContainer }]}
-          onPress={(e) => e.stopPropagation()}
+        <KeyboardAvoidingView
+          behavior="padding"
+          style={styles.keyboardAvoid}
         >
+          <Pressable
+            style={[styles.sheet, { backgroundColor: colors.surfaceContainer }]}
+            onPress={(e) => e.stopPropagation()}
+          >
           <View style={styles.handle} />
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
@@ -114,7 +119,11 @@ export const RecommendModal = memo(function RecommendModal({
             ]}
           />
 
-          <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={styles.list}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
             {isLoading ? (
               <ActivityIndicator color={colors.primary} style={{ marginVertical: 24 }} />
             ) : accepted.length === 0 ? (
@@ -192,6 +201,7 @@ export const RecommendModal = memo(function RecommendModal({
             )}
           </Pressable>
         </Pressable>
+        </KeyboardAvoidingView>
       </Pressable>
     </Modal>
   )
@@ -203,11 +213,15 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'flex-end',
   },
+  keyboardAvoid: {
+    width: '100%',
+    maxHeight: '88%',
+  },
   sheet: {
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
-    maxHeight: '78%',
+    maxHeight: '100%',
   },
   handle: {
     width: 36,

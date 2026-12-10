@@ -42,7 +42,14 @@ const POSTER_W = 100
 const POSTER_H = POSTER_W * 1.5
 
 export default function ShowDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>()
+  const { id, title: paramTitle, poster: paramPoster } = useLocalSearchParams<{
+    id: string
+    title?: string
+    poster?: string
+  }>()
+  const rawId = Array.isArray(id) ? id[0] : (id ?? '')
+  const fallbackTitle = Array.isArray(paramTitle) ? paramTitle[0] : paramTitle
+  const fallbackPoster = Array.isArray(paramPoster) ? paramPoster[0] : paramPoster
   const insets = useSafeAreaInsets()
   const scrollRef = useRef<ScrollView>(null)
   const { colors } = useTheme()
@@ -579,16 +586,16 @@ export default function ShowDetailScreen() {
   )
 
   // Detect if the id param is a TMDb ID (numeric) vs a UUID
-  const isTmdbIdParam = /^\d+$/.test(id)
+  const isTmdbIdParam = /^\d+$/.test(rawId)
 
   // ── Data ──
-  const { data: show, isLoading, error, refetch } = useShow(id)
+  const { data: show, isLoading, error, refetch } = useShow(rawId)
   const markWatchedMutation = useMarkWatched()
   const toggleFavoriteMutation = useToggleFavorite()
   const updateShowRuntimeMutation = useUpdateShowRuntime()
 
   // Resolve TMDb ID — either from the DB record or directly from the param
-  const resolvedTmdbId = show?.tmdb_id ?? (isTmdbIdParam ? parseInt(id, 10) : null)
+  const resolvedTmdbId = show?.tmdb_id ?? (isTmdbIdParam ? parseInt(rawId, 10) : null)
 
   const {
     data: tmdbDetails,
@@ -635,12 +642,13 @@ export default function ShowDetailScreen() {
   // ── Derived ──
   const posterUrl = getImageUrl(show?.poster_path ?? null, 'w342')
   const tmdbPosterUrl = tmdbDetails ? getImageUrl(tmdbDetails.poster_path ?? null, 'w342') : null
-  const displayPoster = posterUrl || tmdbPosterUrl
+  const paramPosterUrl = fallbackPoster ? getImageUrl(fallbackPoster, 'w342') : null
+  const displayPoster = posterUrl || tmdbPosterUrl || paramPosterUrl
   const backdropUrl = tmdbDetails?.backdrop_path
     ? getImageUrl(tmdbDetails.backdrop_path, 'w780')
     : null
 
-  const displayName = show?.name || tmdbDetails?.name || 'Unknown'
+  const displayName = show?.name || tmdbDetails?.name || fallbackTitle || 'Unknown'
   const year = show?.last_air_date?.slice(0, 4) || tmdbDetails?.last_air_date?.slice(0, 4)
   const totalEpisodes = show?.total_episodes ?? null
   const episodesSeen = Math.min(show?.episodes_seen ?? 0, totalEpisodes ?? Infinity)
@@ -696,7 +704,7 @@ export default function ShowDetailScreen() {
   const hasLocalData = !!show
   // Route param `id` may be a TMDb ID when navigated from Friends / Discover / Shared Lists;
   // always use the Supabase show UUID for user_episodes queries and mutations.
-  const resolvedShowId = show?.id ?? id
+  const resolvedShowId = show?.id ?? rawId
   const {
     data: season,
     isLoading: seasonLoading,
@@ -794,7 +802,8 @@ export default function ShowDetailScreen() {
   }, [])
 
   // ── Loading ──
-  const isFallbackLoading = !show && !isLoading && isTmdbIdParam && tmdbLoading
+  const hasFallbackPreview = Boolean(fallbackTitle || fallbackPoster)
+  const isFallbackLoading = !show && !isLoading && isTmdbIdParam && tmdbLoading && !hasFallbackPreview
   if (isLoading || isFallbackLoading) {
     return (
       <View style={[styles.container, styles.centered, { paddingTop: insets.top }]}>
@@ -804,13 +813,22 @@ export default function ShowDetailScreen() {
   }
 
   // ── Error ──
-  // UUID param failed in DB, or TMDB fallback also failed
+  // UUID param failed in DB, or TMDB fallback also failed without preview metadata
   const isRealDbError = error && !show && !isTmdbIdParam
-  const isFallbackError = !show && !tmdbDetails && isTmdbIdParam && !tmdbLoading
+  const isFallbackError = !show && !tmdbDetails && isTmdbIdParam && !tmdbLoading && !hasFallbackPreview
   if (isRealDbError || isFallbackError) {
     return (
       <View style={[styles.container, { paddingTop: insets.top }]}>
-        <ErrorState title="Could not load show details" onRetry={refetch} onGoBack={handleBack} />
+        <ErrorState
+          title="Could not load show details"
+          onRetry={() => {
+            refetch()
+            refetchTmdb()
+            refetchCredits()
+            refetchSeason()
+          }}
+          onGoBack={handleBack}
+        />
       </View>
     )
   }
@@ -914,7 +932,7 @@ export default function ShowDetailScreen() {
                 tmdbId={resolvedTmdbId}
                 mediaType="tv"
                 title={displayName}
-                posterPath={show?.poster_path || tmdbDetails?.poster_path || null}
+                posterPath={show?.poster_path || tmdbDetails?.poster_path || fallbackPoster || null}
                 year={year ?? null}
                 inLibrary={show?.is_watchlist ?? false}
                 libraryId={show?.id}

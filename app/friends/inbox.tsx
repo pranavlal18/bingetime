@@ -56,11 +56,14 @@ export default function RecommendationsInboxScreen() {
                 onPress={() => {
                   hapticLight()
                   if (isUnread) markSeen.mutate(rec.id)
-                  router.push(
-                    rec.media_type === 'show'
-                      ? (`/show/${rec.tmdb_id}` as any)
-                      : (`/movie/${rec.tmdb_id}` as any)
-                  )
+                  router.push({
+                    pathname: rec.media_type === 'show' ? '/show/[id]' : '/movie/[id]',
+                    params: {
+                      id: String(rec.tmdb_id),
+                      title: rec.title,
+                      poster: rec.poster_path ?? '',
+                    },
+                  } as any)
                 }}
                 style={[
                   styles.card,
