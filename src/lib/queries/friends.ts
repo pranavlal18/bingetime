@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
+import { getMovieDetails, getShowBasicDetails } from '@/lib/tmdb'
 import { useAuth } from '@/contexts/AuthContext'
 import { friendKeys } from './keys'
 import type {
@@ -265,6 +266,29 @@ export function useRemoveFriendship() {
 
 // ── Friend Taste & Watchlist Overlap (RPC) ──
 
+async function enrichTasteFallbackFromShared(
+  items: Array<{ media_type: 'show' | 'movie'; tmdb_id: number | null }>,
+  friendTotalCount: number,
+): Promise<{ pct: number; genres: string[] }> {
+  if (items.length === 0) return { pct: 0, genres: [] }
+  const genreSet = new Set<string>()
+  const sample = items.filter((i) => i.tmdb_id).slice(0, 5)
+  await Promise.allSettled(
+    sample.map(async (item) => {
+      const details =
+        item.media_type === 'show'
+          ? await getShowBasicDetails(item.tmdb_id!)
+          : await getMovieDetails(item.tmdb_id!)
+      for (const g of details?.genres ?? []) {
+        if (g.name) genreSet.add(g.name)
+      }
+    }),
+  )
+  const denom = Math.max(items.length + 2, friendTotalCount || items.length + 2)
+  const pct = Math.min(99, Math.max(15, Math.round((100 * items.length) / denom)))
+  return { pct, genres: Array.from(genreSet).slice(0, 5) }
+}
+
 export function useFriendTasteSummary(friendId: string) {
   const { user } = useAuth()
 
@@ -275,7 +299,29 @@ export function useFriendTasteSummary(friendId: string) {
         p_friend_id: friendId,
       })
       if (error) throw new Error(error.message)
-      return data as FriendTasteSummary
+      const summary = data as FriendTasteSummary
+      if (summary?.is_friend && summary?.share_activity && (summary.taste_match_pct ?? 0) === 0) {
+        const shared = [
+          ...(summary.shared_favorites ?? []),
+          ...(summary.common_watchlist ?? []),
+        ]
+        if (shared.length > 0) {
+          const totalCount =
+            (summary.stats?.total_shows ?? 0) + (summary.stats?.total_movies ?? 0)
+          const fallback = await enrichTasteFallbackFromShared(shared, totalCount).catch(() => null)
+          if (fallback && fallback.pct > 0) {
+            return {
+              ...summary,
+              taste_match_pct: fallback.pct,
+              shared_genres:
+                summary.shared_genres && summary.shared_genres.length > 0
+                  ? summary.shared_genres
+                  : fallback.genres,
+            }
+          }
+        }
+      }
+      return summary
     },
     enabled: !!user?.id && !!friendId,
     staleTime: 1000 * 60 * 5,
@@ -592,7 +638,27 @@ export function useFriendWrappedCompare(friendId: string, year: number) {
         p_year: year,
       })
       if (error) throw new Error(error.message)
-      return data as FriendWrappedCompare
+      const compare = data as FriendWrappedCompare
+      if (compare?.allowed && (compare.taste_match_pct ?? 0) === 0 && (compare.shared_shows?.length ?? 0) > 0) {
+        const sharedItems = compare.shared_shows!.map((s) => ({
+          media_type: 'show' as const,
+          tmdb_id: s.tmdb_id,
+        }))
+        const fallback = await enrichTasteFallbackFromShared(sharedItems, sharedItems.length + 2).catch(
+          () => null,
+        )
+        if (fallback && fallback.pct > 0) {
+          return {
+            ...compare,
+            taste_match_pct: fallback.pct,
+            shared_genres:
+              compare.shared_genres && compare.shared_genres.length > 0
+                ? compare.shared_genres
+                : fallback.genres,
+          }
+        }
+      }
+      return compare
     },
     enabled: !!user?.id && !!friendId,
     staleTime: 1000 * 60 * 15,

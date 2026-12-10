@@ -391,6 +391,8 @@ export async function addShowToLibrary(item: DiscoverResult, userId: string): Pr
   }
 
   // 3. Upsert show record (tvdb_id is unique NOT NULL)
+  const showGenres =
+    details?.genres && details.genres.length > 0 ? details.genres.map((g) => g.name) : null
   const primaryNetwork = tmdb.normalizePlatformName(details?.networks?.[0]?.name)
   if (__DEV__) console.log('🔍 [addShowToLibrary] Upserting show:', { tmdbId: item.tmdbId, tvdbId: external.tvdb_id, title: item.title, totalEps: details?.number_of_episodes, averageRuntime, primaryNetwork })
   const baseShowPayload = {
@@ -402,6 +404,7 @@ export async function addShowToLibrary(item: DiscoverResult, userId: string): Pr
     total_episodes: details?.number_of_episodes ?? null,
     average_runtime: averageRuntime,
     status: details?.status ?? null, // Save TMDb status for Upcoming filtering
+    ...(showGenres ? { genres: showGenres } : {}),
   }
   const upsertPayload: Record<string, unknown> = primaryNetwork
     ? { ...baseShowPayload, primary_network: primaryNetwork }
@@ -450,14 +453,21 @@ export async function addShowToLibrary(item: DiscoverResult, userId: string): Pr
 }
 
 export async function addMovieToLibrary(item: DiscoverResult, userId: string): Promise<string> {
-  // 1. Resolve full release_date from TMDb (Discover only returns the year/heuristic date)
+  // 1. Resolve full release_date, runtime, and genres from TMDb
   let releaseDate: string | null = item.releaseDate ?? null
-  if (!releaseDate) {
-    try {
-      const details = await tmdb.getMovieDetails(item.tmdbId)
-      releaseDate = details.release_date ?? null
-    } catch {
-      // Fall back to year-only placeholder if TMDb fetch fails
+  let movieGenres: string[] | null = null
+  let movieRuntimeSecs: number | null = null
+  try {
+    const details = await tmdb.getMovieDetails(item.tmdbId)
+    if (!releaseDate) releaseDate = details.release_date ?? null
+    if (details.genres && details.genres.length > 0) {
+      movieGenres = details.genres.map((g) => g.name)
+    }
+    if (details.runtime && details.runtime > 0) {
+      movieRuntimeSecs = details.runtime * 60
+    }
+  } catch {
+    if (!releaseDate) {
       releaseDate = item.year ? `${item.year}-01-01` : null
     }
   }
@@ -472,6 +482,8 @@ export async function addMovieToLibrary(item: DiscoverResult, userId: string): P
         title: item.title,
         poster_path: item.poster_path,
         release_date: releaseDate,
+        ...(movieGenres ? { genres: movieGenres } : {}),
+        ...(movieRuntimeSecs ? { runtime: movieRuntimeSecs } : {}),
       },
       { onConflict: 'tmdb_id' }
     )
