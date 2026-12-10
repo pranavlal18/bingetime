@@ -21,7 +21,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     adaptiveIcon: {
-      backgroundColor: '#0F0F0F',
+      backgroundColor: '#F6F2EA',
       foregroundImage: './assets/android-icon-foreground.png',
       backgroundImage: './assets/android-icon-background.png',
       monochromeImage: './assets/android-icon-monochrome.png',
@@ -36,6 +36,17 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-router',
     'expo-image',
     'expo-font',
+    'expo-asset',
+    'expo-audio',
+    'expo-sharing',
+    [
+      'expo-media-library',
+      {
+        photosPermission: 'Allow BingeTime to access your photos.',
+        savePhotosPermission: 'Allow BingeTime to save Wrapped story cards to your photos.',
+        granularPermissions: ['photo'],
+      },
+    ],
     [
       'expo-notifications',
       {
@@ -43,12 +54,66 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         androidMode: 'default',
       },
     ],
+    [
+      'expo-alternate-app-icons',
+      [
+        {
+          name: 'CinemaB',
+          ios: './assets/icons/kinetic-crimson.png',
+          android: {
+            foregroundImage: './assets/icons/kinetic-crimson-fg.png',
+            backgroundColor: '#EDE0C8',
+          },
+        },
+        {
+          name: 'KineticAmber',
+          ios: './assets/icons/kinetic-amber.png',
+          android: {
+            foregroundImage: './assets/icons/kinetic-amber-fg.png',
+            backgroundColor: '#12110F',
+          },
+        },
+        {
+          name: 'KineticCyber',
+          ios: './assets/icons/kinetic-cyber.png',
+          android: {
+            foregroundImage: './assets/icons/kinetic-cyber-fg.png',
+            backgroundColor: '#090C14',
+          },
+        },
+        {
+          name: 'BingeTimer',
+          ios: './assets/icons/binge-timer.png',
+          android: {
+            foregroundImage: './assets/icons/binge-timer-fg.png',
+            backgroundColor: '#100E1B',
+          },
+        },
+        {
+          name: 'BingeStack',
+          ios: './assets/icons/binge-stack.png',
+          android: {
+            foregroundImage: './assets/icons/binge-stack-fg.png',
+            backgroundColor: '#0D1F12',
+          },
+        },
+        {
+          name: 'MatineeTicket',
+          ios: './assets/icons/matinee-ticket.png',
+          android: {
+            foregroundImage: './assets/icons/matinee-ticket-fg.png',
+            backgroundColor: '#171211',
+          },
+        },
+      ],
+    ],
     ['./plugins/withAndroidAbi', { abi: androidAbi }],
   ],
   extra: {
     supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL,
     supabaseAnonKey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
     tmdbApiKey: process.env.EXPO_PUBLIC_TMDB_API_KEY,
+    exaApiKey: process.env.EXA_API_KEY,
     router: {},
     eas: {
       projectId: '4dc857f1-241b-49eb-93ad-3966ee5eb459',

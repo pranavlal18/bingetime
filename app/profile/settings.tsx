@@ -17,12 +17,20 @@ import {
 import { useRouter, Stack } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
+import { Image } from 'expo-image'
 import * as Haptics from 'expo-haptics'
 import Constants from 'expo-constants'
+import Toast from 'react-native-toast-message'
 import { useTheme } from '@/contexts/ThemeContext'
 import { useAuth } from '@/contexts/AuthContext'
 import { useAppStore } from '@/stores/appStore'
-import type { ThemeKey, ViewMode } from '@/types'
+import type { AppIconKey, ThemeKey, ViewMode } from '@/types'
+import {
+  APP_ICON_OPTIONS,
+  applyAppIcon,
+  getActiveNativeAppIconKey,
+} from '@/utils/appIcons'
+import { useMyProfile, useUpdateMyProfile } from '@/lib/queries/friends'
 import {
   requestNotificationPermissions,
   cancelAllReminders,
@@ -248,6 +256,8 @@ export default function SettingsPage() {
   const { colors } = useTheme()
   const { themeKey, setTheme, availableThemes } = useTheme()
   const { user, signOut } = useAuth()
+  const { data: myProfile } = useMyProfile()
+  const updateMyProfile = useUpdateMyProfile()
 
   // Store bindings — view modes share fields with the pages' grid/list icons
   const notificationsEnabled = useAppStore((s) => s.notificationsEnabled)
@@ -256,12 +266,17 @@ export default function SettingsPage() {
   const setHapticsEnabled = useAppStore((s) => s.setHapticsEnabled)
   const displayName = useAppStore((s) => s.displayName)
   const setDisplayName = useAppStore((s) => s.setDisplayName)
+  const themeKey_store = useAppStore((s) => s.theme)
+  const appIcon = useAppStore((s) => s.appIcon)
+  const setAppIcon = useAppStore((s) => s.setAppIcon)
   const showsViewMode = useAppStore((s) => s.showsViewMode)
   const setShowsViewMode = useAppStore((s) => s.setShowsViewMode)
   const moviesViewMode = useAppStore((s) => s.moviesViewMode)
   const setMoviesViewMode = useAppStore((s) => s.setMoviesViewMode)
 
   const [showThemePicker, setShowThemePicker] = useState(false)
+  const [showIconPicker, setShowIconPicker] = useState(false)
+  const [switchingIcon, setSwitchingIcon] = useState(false)
   const [editingName, setEditingName] = useState(false)
   const [nameDraft, setNameDraft] = useState('')
 
@@ -274,7 +289,17 @@ export default function SettingsPage() {
     checkPermission()
   }, [setNotificationsEnabled])
 
+  // Sync persisted appIcon with the actual OS launcher icon once on mount
+  useEffect(() => {
+    const active = getActiveNativeAppIconKey()
+    if (active && active !== useAppStore.getState().appIcon) {
+      setAppIcon(active)
+    }
+  }, [setAppIcon])
+
   const currentThemeMeta = availableThemes.find((t) => t.key === themeKey)
+  const currentIconMeta = APP_ICON_OPTIONS.find((i) => i.key === appIcon) ?? APP_ICON_OPTIONS[0]
+  void themeKey_store
   const effectiveName = displayName || user?.email?.split('@')[0] || 'there'
 
   const handleSignOut = useCallback(async () => {
@@ -291,10 +316,38 @@ export default function SettingsPage() {
 
   const saveName = useCallback(() => {
     const trimmed = nameDraft.trim()
-    setDisplayName(trimmed.length > 0 ? trimmed : null)
+    const nextName = trimmed.length > 0 ? trimmed : null
+    setDisplayName(nextName)
+    updateMyProfile.mutate({ display_name: nextName })
     setEditingName(false)
     hapticLight()
-  }, [nameDraft, setDisplayName])
+  }, [nameDraft, setDisplayName, updateMyProfile])
+
+  const handleSelectIcon = useCallback(
+    async (key: AppIconKey) => {
+      if (switchingIcon || key === appIcon) return
+      hapticLight()
+      setSwitchingIcon(true)
+      const res = await applyAppIcon(key)
+      setSwitchingIcon(false)
+
+      if (res.error) {
+        Alert.alert('Could not change app icon', res.error)
+        return
+      }
+
+      setAppIcon(key)
+      const label = APP_ICON_OPTIONS.find((o) => o.key === key)?.name ?? 'Selected'
+      Toast.show({
+        type: 'success',
+        text1: res.appliedNatively ? `App icon changed to ${label}` : `${label} selected`,
+        text2: res.appliedNatively
+          ? 'Your home screen icon will update shortly.'
+          : 'Rebuild with EAS to change the home-screen icon on this device.',
+      })
+    },
+    [appIcon, setAppIcon, switchingIcon]
+  )
 
   const styles = useMemo(
     () =>
@@ -395,6 +448,61 @@ export default function SettingsPage() {
           fontWeight: '400',
           color: colors.onSurfaceVariant,
           marginTop: 2,
+        },
+        iconGridContainer: {
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          paddingHorizontal: 16,
+          paddingTop: 10,
+          paddingBottom: 14,
+          gap: 10,
+          borderBottomWidth: 1,
+          borderBottomColor: 'rgba(255,255,255,0.05)',
+        },
+        iconTile: {
+          width: '31%',
+          alignItems: 'center',
+          paddingVertical: 10,
+          paddingHorizontal: 6,
+          borderRadius: 14,
+          borderWidth: 1.5,
+          borderColor: 'transparent',
+        },
+        iconTileActive: {
+          backgroundColor: 'rgba(255,255,255,0.06)',
+          borderColor: colors.primary,
+        },
+        iconPreviewWrap: {
+          width: 56,
+          height: 56,
+          borderRadius: 14,
+          overflow: 'hidden',
+          borderWidth: 1,
+          borderColor: 'rgba(255,255,255,0.12)',
+        },
+        iconPreviewImg: {
+          width: '100%',
+          height: '100%',
+        },
+        iconCheckBadge: {
+          position: 'absolute',
+          top: 6,
+          right: 6,
+        },
+        iconTileName: {
+          fontFamily: 'Inter',
+          fontSize: 12,
+          fontWeight: '600',
+          color: colors.onSurface,
+          marginTop: 8,
+          textAlign: 'center',
+        },
+        iconTileSub: {
+          fontFamily: 'Inter',
+          fontSize: 10,
+          color: colors.onSurfaceVariant,
+          marginTop: 1,
+          textAlign: 'center',
         },
         nameInputWrap: {
           paddingHorizontal: 20,
@@ -525,6 +633,71 @@ export default function SettingsPage() {
             </View>
           )}
 
+          {/* App Icon picker (expandable, Telegram-style) */}
+          <Pressable
+            style={[styles.rowBase, { borderBottomWidth: showIconPicker ? 0 : 1 }]}
+            onPress={() => {
+              hapticLight()
+              setShowIconPicker(!showIconPicker)
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="App icon"
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+              <Ionicons name="apps-outline" size={20} color={colors.secondary} />
+              <Text style={styles.rowLabel}>App icon</Text>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Image
+                source={currentIconMeta.preview}
+                style={{ width: 22, height: 22, borderRadius: 6 }}
+                contentFit="cover"
+              />
+              <Text style={styles.rowRightLabel}>{currentIconMeta.name}</Text>
+              <Ionicons
+                name={showIconPicker ? 'chevron-up' : 'chevron-forward'}
+                size={16}
+                color={colors.outlineVariant}
+              />
+            </View>
+          </Pressable>
+
+          {showIconPicker && (
+            <View style={styles.iconGridContainer}>
+              {APP_ICON_OPTIONS.map((opt) => {
+                const isActive = opt.key === appIcon
+                return (
+                  <Pressable
+                    key={opt.key}
+                    style={[styles.iconTile, isActive && styles.iconTileActive]}
+                    onPress={() => handleSelectIcon(opt.key)}
+                    disabled={switchingIcon}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Use ${opt.name} app icon`}
+                  >
+                    <View style={styles.iconPreviewWrap}>
+                      <Image source={opt.preview} style={styles.iconPreviewImg} contentFit="cover" />
+                    </View>
+                    {isActive && (
+                      <Ionicons
+                        name="checkmark-circle"
+                        size={16}
+                        color={colors.primary}
+                        style={styles.iconCheckBadge}
+                      />
+                    )}
+                    <Text style={[styles.iconTileName, isActive && { color: colors.primary }]} numberOfLines={1}>
+                      {opt.name}
+                    </Text>
+                    <Text style={styles.iconTileSub} numberOfLines={1}>
+                      {opt.subtitle}
+                    </Text>
+                  </Pressable>
+                )
+              })}
+            </View>
+          )}
+
           {/* Default view modes — same store fields as the pages' grid/list icons */}
           <View style={styles.rowBase}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
@@ -621,6 +794,24 @@ export default function SettingsPage() {
               onPress={startEditName}
             />
           )}
+          <SettingsRow
+            icon="people-outline"
+            label="Friends & handle"
+            rightLabel={myProfile?.username ? `@${myProfile.username}` : undefined}
+            onPress={() => {
+              hapticLight()
+              router.push('/friends' as any)
+            }}
+          />
+          <SettingsToggle
+            icon="eye-outline"
+            label="Share activity with friends"
+            value={myProfile?.share_activity ?? true}
+            infoText="Let accepted friends see your watch overlap, shared favorites, and episode progress."
+            onValueChange={(value) => {
+              updateMyProfile.mutate({ share_activity: value })
+            }}
+          />
           <SettingsRow
             icon="log-out-outline"
             label="Sign Out"

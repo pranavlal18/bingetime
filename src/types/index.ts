@@ -232,6 +232,16 @@ export type ThemeKey =
   | 'neon-cyber'
   | 'luminescent'
 
+/** Selectable home-screen app icon variants (configured in app.config.ts) */
+export type AppIconKey =
+  | 'kinetic-crimson'
+  | 'kinetic-amber'
+  | 'kinetic-cyber'
+  | 'kinetic-light'
+  | 'binge-timer'
+  | 'binge-stack'
+  | 'matinee-ticket'
+
 /** Legacy theme type kept for backward compat; maps to ThemeKey now */
 export type Theme = ThemeKey
 
@@ -239,6 +249,7 @@ export interface AppSettings {
   showsViewMode: ViewMode
   moviesViewMode: ViewMode
   theme: ThemeKey
+  appIcon: AppIconKey
   notificationsEnabled: boolean
   hapticsEnabled: boolean
   displayName: string | null
@@ -289,3 +300,172 @@ export type ShowsListItem =
   | { type: 'episode'; data: EpisodeCardData; sectionKind: EpisodeSectionKind }
   | { type: 'more'; kind: EpisodeSectionKind; remaining: number }
   | { type: 'skeleton'; kind: EpisodeSectionKind }
+
+// ── Friends & Collaborative Features ──
+export interface UserProfile {
+  id: string
+  username: string
+  display_name: string | null
+  share_activity: boolean
+  created_at?: string
+}
+
+export type FriendshipStatus = 'pending' | 'accepted' | 'blocked'
+
+export interface FriendshipItem {
+  id: string
+  requester_id: string
+  addressee_id: string
+  status: FriendshipStatus
+  created_at: string
+  friend: UserProfile
+  direction: 'incoming' | 'outgoing' | 'accepted'
+}
+
+export interface FriendTasteOverlapItem {
+  media_type: 'show' | 'movie'
+  id: string
+  tmdb_id: number | null
+  title: string
+  poster_path: string | null
+}
+
+export interface FriendTasteSummary {
+  is_friend: boolean
+  share_activity: boolean
+  taste_match_pct?: number
+  shared_genres?: string[]
+  stats?: {
+    total_shows: number
+    total_movies: number
+    total_episodes: number
+    total_hours: number
+  }
+  shared_favorites?: FriendTasteOverlapItem[]
+  common_watchlist?: FriendTasteOverlapItem[]
+}
+
+export interface TitleFriendActivity {
+  friend_id: string
+  username: string
+  display_name: string | null
+  is_favorited: boolean
+  episodes_seen: number
+  watched: boolean
+}
+
+export interface SharedList {
+  id: string
+  owner_id: string
+  name: string
+  description: string | null
+  created_at: string
+  member_count: number
+  item_count: number
+}
+
+export interface SharedListMember {
+  list_id: string
+  user_id: string
+  role: 'owner' | 'editor'
+  profile: UserProfile
+}
+
+export interface SharedListItem {
+  id: string
+  list_id: string
+  media_type: 'show' | 'movie'
+  tmdb_id: number
+  title: string
+  poster_path: string | null
+  added_by: string | null
+  votes: string[]
+  created_at: string
+  added_by_profile?: UserProfile | null
+}
+
+export interface FriendRecommendation {
+  id: string
+  sender_id: string
+  recipient_id: string
+  media_type: 'show' | 'movie'
+  tmdb_id: number
+  title: string
+  poster_path: string | null
+  note: string | null
+  seen_at: string | null
+  created_at: string
+  sender?: UserProfile | null
+}
+
+export interface EpisodeFriendNote {
+  note_id: string
+  user_id: string
+  username: string
+  display_name: string | null
+  spoiler_locked: boolean
+  note: string | null
+  created_at: string
+}
+
+export interface GroupOverlapItem {
+  media_type: 'show' | 'movie'
+  tmdb_id: number
+  title: string
+  poster_path: string | null
+  genres: string[] | null
+  runtime_minutes: number | null
+  match_count: number
+  matched_usernames: string[]
+}
+
+export interface FriendFeedEvent {
+  event_type: string
+  friend_id: string
+  username: string
+  display_name: string | null
+  media_type: 'show' | 'movie'
+  tmdb_id: number
+  title: string
+  poster_path: string | null
+  event_at: string
+}
+
+export interface FriendLeaderboardEntry {
+  user_id: string
+  username: string
+  display_name: string | null
+  is_me: boolean
+  hours: number
+  episodes: number
+  movies: number
+}
+
+export interface FriendWrappedCompare {
+  allowed: boolean
+  year?: number
+  taste_match_pct?: number
+  shared_genres?: string[]
+  shared_shows?: Array<{
+    id: string
+    tmdb_id: number | null
+    name: string
+    poster_path: string | null
+  }>
+  me?: {
+    hours: number
+    episodes: number
+    movies: number
+    top_genre: string | null
+    top_show: string | null
+  }
+  friend?: {
+    username: string
+    display_name: string | null
+    hours: number
+    episodes: number
+    movies: number
+    top_genre: string | null
+    top_show: string | null
+  }
+}

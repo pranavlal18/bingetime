@@ -12,6 +12,10 @@ import {
   Inter_700Bold,
   Inter_800ExtraBold,
 } from '@expo-google-fonts/inter'
+import {
+  BarlowCondensed_700Bold,
+  BarlowCondensed_800ExtraBold,
+} from '@expo-google-fonts/barlow-condensed'
 import { useAuth, AuthProvider } from '@/contexts/AuthContext'
 import { ThemeProvider, useTheme } from '@/contexts/ThemeContext'
 import { useAppStore } from '@/stores/appStore'
@@ -19,6 +23,7 @@ import * as SystemUI from 'expo-system-ui'
 import { useSegments, useRouter } from 'expo-router'
 import { useNotificationScheduler } from '@/hooks/useNotificationScheduler'
 import { useWrappedNotificationScheduler } from '@/hooks/useWrappedNotificationScheduler'
+import { useFriendRealtimeAlerts } from '@/hooks/useFriendRealtimeAlerts'
 import WrappedPrompt from '@/components/wrapped/WrappedPrompt'
 import { OfflineBanner } from '@/components/ui/OfflineBanner'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
@@ -35,6 +40,11 @@ let Notifications: any = null
 if (supportsPushNotifications) {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   Notifications = require('expo-notifications')
+}
+
+function SocialRealtimeAlerts() {
+  useFriendRealtimeAlerts()
+  return null
 }
 
 // Inner layout that has access to auth context
@@ -86,7 +96,10 @@ function InnerLayout() {
     }
   }, [user, loading, segments, router, onboardingPending])
 
-  // Handle Supabase email verification deep links
+  const [pendingInvite, setPendingInvite] = useState<string | null>(null)
+  const [pendingMatchCode, setPendingMatchCode] = useState<string | null>(null)
+
+  // Handle Supabase email verification, friend invite, & Watch Night deep links
   useEffect(() => {
     const handleDeepLink = async (url: string | null) => {
       if (!url) return
@@ -95,6 +108,15 @@ function InnerLayout() {
         if (__DEV__) console.log('🔗 [InnerLayout] Auth callback detected, waiting for session...')
         return
       }
+      const inviteMatch = url.match(/bingetime:\/\/invite\/([a-zA-Z0-9_]+)/i)
+      if (inviteMatch?.[1]) {
+        setPendingInvite(inviteMatch[1])
+        return
+      }
+      const roomMatch = url.match(/bingetime:\/\/match\/([a-zA-Z0-9]+)/i)
+      if (roomMatch?.[1]) {
+        setPendingMatchCode(roomMatch[1].toUpperCase())
+      }
     }
 
     Linking.getInitialURL().then(handleDeepLink).catch(err => console.error('🔗 [InnerLayout] Initial deep link failed:', err))
@@ -102,6 +124,18 @@ function InnerLayout() {
     const subscription = Linking.addEventListener('url', ({ url }) => handleDeepLink(url))
     return () => subscription.remove()
   }, [])
+
+  useEffect(() => {
+    if (pendingInvite && user && !loading) {
+      const target = pendingInvite
+      setPendingInvite(null)
+      router.push({ pathname: '/friends', params: { invite: target } } as any)
+    } else if (pendingMatchCode && user && !loading) {
+      const code = pendingMatchCode
+      setPendingMatchCode(null)
+      router.push({ pathname: '/watch-night', params: { code } } as any)
+    }
+  }, [pendingInvite, pendingMatchCode, user, loading, router])
 
   // Navigate to show when user taps a notification (only if notifications supported)
   useEffect(() => {
@@ -173,6 +207,7 @@ function InnerLayout() {
       >
         <StatusBar style={isLightTheme ? 'dark' : 'light'} />
         {supportsPushNotifications && <NotificationScheduler />}
+        {user ? <SocialRealtimeAlerts /> : null}
         <Stack
           screenOptions={{
             headerShown: false,
@@ -239,6 +274,34 @@ function InnerLayout() {
             options={{ animation: 'slide_from_right' }}
           />
           <Stack.Screen
+            name="friends/index"
+            options={{ animation: 'slide_from_right' }}
+          />
+          <Stack.Screen
+            name="friends/[id]"
+            options={{ animation: 'slide_from_right' }}
+          />
+          <Stack.Screen
+            name="friends/inbox"
+            options={{ animation: 'slide_from_right' }}
+          />
+          <Stack.Screen
+            name="friends/blend"
+            options={{ animation: 'fade' }}
+          />
+          <Stack.Screen
+            name="lists/index"
+            options={{ animation: 'slide_from_right' }}
+          />
+          <Stack.Screen
+            name="lists/[id]"
+            options={{ animation: 'slide_from_right' }}
+          />
+          <Stack.Screen
+            name="watch-night/index"
+            options={{ animation: 'slide_from_right' }}
+          />
+          <Stack.Screen
             name="onboarding"
             options={{ animation: 'slide_from_right', gestureEnabled: false }}
           />
@@ -300,6 +363,8 @@ export default function RootLayout() {
     Inter_600SemiBold,
     Inter_700Bold,
     Inter_800ExtraBold,
+    BarlowCondensed_700Bold,
+    BarlowCondensed_800ExtraBold,
   })
 
   return (

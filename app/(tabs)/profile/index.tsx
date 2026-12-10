@@ -27,6 +27,12 @@ import {
 } from '@/lib/queries/profile'
 import { useWatchTimeBreakdown } from '@/lib/queries/stats'
 import { useWrappedStats } from '@/lib/queries/wrapped'
+import {
+  useMyProfile,
+  useFriendships,
+  useRecommendationsInbox,
+} from '@/lib/queries/friends'
+import { useSharedLists } from '@/lib/queries/sharedLists'
 import { isWrappedFeatured, wrappedYearFor } from '@/lib/wrapped/logic'
 import WrappedPromoCard from '@/components/wrapped/WrappedPromoCard'
 import SkeletonBlock from '@/components/skeletons/SkeletonBlock'
@@ -546,6 +552,10 @@ export default function ProfileScreen() {
   const { data: stats, isLoading: statsLoading } = useProfileStats()
   const { data: watchTime, isLoading: watchTimeLoading } = useWatchTimeBreakdown()
   const { data: wrappedStats } = useWrappedStats(wrappedYearFor())
+  const { data: myProfile } = useMyProfile()
+  const { data: friendships } = useFriendships()
+  const { data: inbox } = useRecommendationsInbox()
+  const { data: sharedLists } = useSharedLists()
   const { data: shows, isLoading: showsLoading } = useShows()
   const { data: movies, isLoading: moviesLoading } = useMovies()
   const { data: continueWatching } = useContinueWatching()
@@ -841,10 +851,128 @@ export default function ProfileScreen() {
             </View>
           </View>
           <Text style={styles.userName}>
-            {displayName || user?.email?.split('@')[0] || 'Alex Thorne'}
+            {displayName || myProfile?.display_name || user?.email?.split('@')[0] || 'Alex Thorne'}
           </Text>
-          <Text style={styles.userBadge}>{user?.email || 'Premium Member'}</Text>
+          <Text style={styles.userBadge}>
+            {myProfile?.username ? `@${myProfile.username}` : (user?.email || 'Premium Member')}
+          </Text>
         </View>
+
+        {/* ── Social & Collab Quick Strip ── */}
+        {(() => {
+          const acceptedCount = (friendships ?? []).filter((f) => f.direction === 'accepted').length
+          const pendingReqCount = (friendships ?? []).filter((f) => f.direction === 'incoming').length
+          const unreadRecsCount = (inbox ?? []).filter((r) => !r.seen_at).length
+          const listsCount = sharedLists?.length ?? 0
+          return (
+            <View
+              style={{
+                flexDirection: 'row',
+                paddingHorizontal: 20,
+                gap: 10,
+                marginBottom: 20,
+              }}
+            >
+              <Pressable
+                onPress={() => {
+                  hapticLight()
+                  router.push('/friends' as any)
+                }}
+                style={{
+                  flex: 1,
+                  backgroundColor: colors.surfaceContainer,
+                  borderRadius: 14,
+                  paddingVertical: 12,
+                  paddingHorizontal: 12,
+                  borderWidth: 1,
+                  borderColor: 'rgba(255,255,255,0.06)',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 8,
+                }}
+              >
+                <Ionicons name="people-outline" size={18} color={colors.primary} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontFamily: 'Inter', fontSize: 13, fontWeight: '700', color: colors.onSurface }}>
+                    Friends
+                  </Text>
+                  <Text style={{ fontFamily: 'Inter', fontSize: 11, color: colors.onSurfaceVariant }}>
+                    {acceptedCount} added
+                  </Text>
+                </View>
+                {pendingReqCount > 0 && (
+                  <View style={{ backgroundColor: colors.primary, borderRadius: 999, paddingHorizontal: 6, paddingVertical: 2 }}>
+                    <Text style={{ fontFamily: 'Inter', fontSize: 10, fontWeight: '700', color: colors.onPrimary }}>
+                      {pendingReqCount}
+                    </Text>
+                  </View>
+                )}
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  hapticLight()
+                  router.push('/lists' as any)
+                }}
+                style={{
+                  flex: 1,
+                  backgroundColor: colors.surfaceContainer,
+                  borderRadius: 14,
+                  paddingVertical: 12,
+                  paddingHorizontal: 12,
+                  borderWidth: 1,
+                  borderColor: 'rgba(255,255,255,0.06)',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 8,
+                }}
+              >
+                <Ionicons name="list-outline" size={18} color={colors.primary} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontFamily: 'Inter', fontSize: 13, fontWeight: '700', color: colors.onSurface }}>
+                    Lists
+                  </Text>
+                  <Text style={{ fontFamily: 'Inter', fontSize: 11, color: colors.onSurfaceVariant }}>
+                    {listsCount} shared
+                  </Text>
+                </View>
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  hapticLight()
+                  router.push('/friends/inbox' as any)
+                }}
+                style={{
+                  backgroundColor: colors.surfaceContainer,
+                  borderRadius: 14,
+                  paddingVertical: 12,
+                  paddingHorizontal: 12,
+                  borderWidth: 1,
+                  borderColor: 'rgba(255,255,255,0.06)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+                accessibilityLabel="Recommendations inbox"
+              >
+                <Ionicons name="mail-outline" size={18} color={colors.primary} />
+                {unreadRecsCount > 0 && (
+                  <View
+                    style={{
+                      position: 'absolute',
+                      top: 6,
+                      right: 6,
+                      width: 8,
+                      height: 8,
+                      borderRadius: 4,
+                      backgroundColor: colors.primary,
+                    }}
+                  />
+                )}
+              </Pressable>
+            </View>
+          )
+        })()}
 
         {/* ── Empty State CTA ── */}
         {activeShows.length === 0 && watchedMoviesList.length === 0 && (favoriteShows?.length ?? 0) === 0 && (favoriteMovies?.length ?? 0) === 0 && (

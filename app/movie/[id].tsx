@@ -27,6 +27,7 @@ import ErrorState from '@/components/ui/ErrorState'
 import CastRow from '@/components/detail/CastRow'
 import TappableLogoPills from '@/components/detail/TappableLogoPills'
 import { useTitleCredits } from '@/lib/queries/credits'
+import { TitleFriendsSection } from '@/components/friends/TitleFriendsSection'
 import { typography, spacing, borderRadius } from '@/theme'
 import { useTheme } from '@/contexts/ThemeContext'
 
@@ -464,6 +465,14 @@ export default function MovieDetailScreen() {
               )}
             </Pressable>
           ) : null}
+
+          {/* ── Friends & Shared Lists ── */}
+          <TitleFriendsSection
+            tmdbId={resolvedTmdbId}
+            mediaType="movie"
+            title={displayTitle}
+            posterPath={movie?.poster_path || tmdbDetails?.poster_path || null}
+          />
 
           {/* ── Overview ── */}
           <View style={styles.section}>

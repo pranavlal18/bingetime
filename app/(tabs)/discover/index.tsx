@@ -31,6 +31,9 @@ import SkeletonBlock from '@/components/skeletons/SkeletonBlock'
 import SearchBar from '@/components/discover/SearchBar'
 import FilterChips from '@/components/discover/FilterChips'
 import RecentSearchesRow from '@/components/discover/RecentSearchesRow'
+import { Image } from 'expo-image'
+import { getImageUrl } from '@/lib/tmdb'
+import { useFriendsSocialFeed, useFriendsTitleCounts } from '@/lib/queries/friends'
 import { useSearchStore } from '@/stores/searchStore'
 import { useTheme } from '@/contexts/ThemeContext'
 import { spacing, borderRadius } from '@/theme'
@@ -86,6 +89,8 @@ export default function DiscoverScreen() {
     isSearching ? debouncedQuery : '',
     filter
   )
+  const { data: friendsFeed } = useFriendsSocialFeed()
+  const { data: friendsTitleCounts } = useFriendsTitleCounts()
   const { data: genreData } = useGenres('movie')
   const addMutation = useAddToLibrary()
   const removeMutation = useRemoveFromLibrary()
@@ -180,6 +185,7 @@ export default function DiscoverScreen() {
       const localStatus = localLibraryRef.current.get(item.tmdbId)
       const effectiveInLibrary = localStatus === 'added' || (localStatus !== 'removed' && item.inLibrary)
 
+      const countKey = `${item.mediaType === 'tv' ? 'show' : 'movie'}-${item.tmdbId}`
       return (
         <DiscoverCard
           item={item}
@@ -188,10 +194,11 @@ export default function DiscoverScreen() {
           isAdding={addingRef.current.has(item.tmdbId)}
           isRemoving={removingRef.current.has(item.tmdbId)}
           isInLibrary={effectiveInLibrary}
+          friendCount={friendsTitleCounts?.get(countKey)}
         />
       )
     },
-    [handleAdd, handleRemove]
+    [handleAdd, handleRemove, friendsTitleCounts]
   )
 
   const searchKeyExtractor = useCallback((item: DiscoverResult) => item.tmdbId.toString(), [])
@@ -269,6 +276,115 @@ export default function DiscoverScreen() {
     if (isSearching) return null
     return (
       <>
+        {/* Watch Night Quick Card */}
+        <Pressable
+          onPress={() => {
+            hapticLight()
+            router.push('/watch-night' as any)
+          }}
+          style={{
+            marginHorizontal: spacing.marginMobile,
+            marginBottom: 18,
+            padding: 14,
+            borderRadius: 16,
+            backgroundColor: colors.surfaceContainer,
+            borderWidth: 1,
+            borderColor: 'rgba(255,255,255,0.06)',
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+          }}
+        >
+          <View
+            style={{
+              width: 42,
+              height: 42,
+              borderRadius: 12,
+              backgroundColor: colors.primary,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name="flame-outline" size={22} color={colors.onPrimary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontFamily: 'Inter', fontSize: 15, fontWeight: '700', color: colors.onSurface }}>
+              Watch Night
+            </Text>
+            <Text style={{ fontFamily: 'Inter', fontSize: 12, color: colors.onSurfaceVariant, marginTop: 2 }}>
+              Find watchlist overlap or live-swipe with friends
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.outlineVariant} />
+        </Pressable>
+
+        {/* From Friends Shelf */}
+        {friendsFeed && friendsFeed.length > 0 && (
+          <View style={{ marginBottom: 20 }}>
+            <Text
+              style={{
+                fontFamily: 'Inter',
+                fontSize: 15,
+                fontWeight: '700',
+                color: colors.onSurface,
+                paddingHorizontal: spacing.marginMobile,
+                marginBottom: 10,
+              }}
+            >
+              From Friends
+            </Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ paddingHorizontal: spacing.marginMobile, gap: 12 }}
+            >
+              {friendsFeed.map((ev, idx) => {
+                const uri = getImageUrl(ev.poster_path, 'w185')
+                return (
+                  <Pressable
+                    key={`${ev.friend_id}-${ev.media_type}-${ev.tmdb_id}-${idx}`}
+                    onPress={() => {
+                      hapticLight()
+                      router.push(
+                        ev.media_type === 'show'
+                          ? (`/show/${ev.tmdb_id}` as any)
+                          : (`/movie/${ev.tmdb_id}` as any)
+                      )
+                    }}
+                    style={{ width: 100 }}
+                  >
+                    <View
+                      style={{
+                        width: 100,
+                        height: 150,
+                        borderRadius: 12,
+                        overflow: 'hidden',
+                        backgroundColor: colors.surfaceContainer,
+                      }}
+                    >
+                      {uri ? (
+                        <Image source={{ uri }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
+                      ) : null}
+                    </View>
+                    <Text
+                      style={{ fontFamily: 'Inter', fontSize: 12, fontWeight: '600', color: colors.onSurface, marginTop: 6 }}
+                      numberOfLines={1}
+                    >
+                      {ev.title}
+                    </Text>
+                    <Text
+                      style={{ fontFamily: 'Inter', fontSize: 11, color: colors.primary }}
+                      numberOfLines={1}
+                    >
+                      @{ev.username} ★
+                    </Text>
+                  </Pressable>
+                )
+              })}
+            </ScrollView>
+          </View>
+        )}
+
         <TrendingSection
           data={trendingForYou}
           onAdd={handleAdd}
@@ -288,7 +404,7 @@ export default function DiscoverScreen() {
         <View style={{ height: 32 }} />
       </>
     )
-  }, [isSearching, trendingForYou, recommended, handleAdd, handleRemove, addingIds, removingIds])
+  }, [isSearching, trendingForYou, recommended, handleAdd, handleRemove, addingIds, removingIds, friendsFeed, colors])
 
   // ── Styles ──
 

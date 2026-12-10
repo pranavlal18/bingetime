@@ -37,3 +37,29 @@ export const wrappedKeys = {
   all: ['wrapped'] as const,
   year: (userId: string, year: number) => ['wrapped', userId, year] as const,
 }
+
+export const friendKeys = {
+  all: ['friends'] as const,
+  myProfile: (userId: string) => ['friends', 'my-profile', userId] as const,
+  list: (userId: string) => ['friends', 'list', userId] as const,
+  search: (query: string) => ['friends', 'search', query] as const,
+  taste: (userId: string, friendId: string) => ['friends', 'taste', userId, friendId] as const,
+  titleActivity: (userId: string, tmdbId: number, mediaType: 'show' | 'movie') =>
+    ['friends', 'title-activity', userId, mediaType, tmdbId] as const,
+  recommendations: (userId: string) => ['friends', 'recommendations', userId] as const,
+  episodeNotes: (userId: string, tmdbId: number, season: number, episode: number) =>
+    ['friends', 'episode-notes', userId, tmdbId, season, episode] as const,
+  groupOverlap: (userId: string, friendIds: string[]) =>
+    ['friends', 'group-overlap', userId, [...friendIds].sort().join(',')] as const,
+  feed: (userId: string) => ['friends', 'feed', userId] as const,
+  titleCounts: (userId: string) => ['friends', 'title-counts', userId] as const,
+  leaderboard: (userId: string, days: number) => ['friends', 'leaderboard', userId, days] as const,
+  wrappedCompare: (userId: string, friendId: string, year: number) =>
+    ['friends', 'wrapped-compare', userId, friendId, year] as const,
+}
+
+export const sharedListKeys = {
+  all: ['shared-lists'] as const,
+  list: (userId: string) => ['shared-lists', 'list', userId] as const,
+  detail: (listId: string) => ['shared-lists', 'detail', listId] as const,
+}

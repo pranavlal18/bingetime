@@ -1,0 +1,325 @@
+import { useState } from 'react'
+import {
+  View,
+  Text,
+  ScrollView,
+  Pressable,
+  TextInput,
+  Modal,
+  ActivityIndicator,
+  StyleSheet,
+} from 'react-native'
+import { Stack, router } from 'expo-router'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Ionicons } from '@expo/vector-icons'
+import Toast from 'react-native-toast-message'
+import { useTheme } from '@/contexts/ThemeContext'
+import { useFriendships } from '@/lib/queries/friends'
+import { useCreateSharedList, useSharedLists } from '@/lib/queries/sharedLists'
+import { hapticLight, hapticSuccess } from '@/utils/haptics'
+
+export default function SharedListsScreen() {
+  const { colors } = useTheme()
+  const insets = useSafeAreaInsets()
+
+  const { data: lists, isLoading } = useSharedLists()
+  const { data: friendships } = useFriendships()
+  const createList = useCreateSharedList()
+
+  const [showCreate, setShowCreate] = useState(false)
+  const [name, setName] = useState('')
+  const [description, setDescription] = useState('')
+  const [memberIds, setMemberIds] = useState<string[]>([])
+
+  const acceptedFriends = (friendships ?? []).filter((f) => f.direction === 'accepted')
+
+  const toggleMember = (uid: string) => {
+    hapticLight()
+    setMemberIds((prev) => (prev.includes(uid) ? prev.filter((i) => i !== uid) : [...prev, uid]))
+  }
+
+  const handleCreate = async () => {
+    if (!name.trim()) return
+    try {
+      const id = await createList.mutateAsync({ name, description, memberIds })
+      hapticSuccess()
+      setShowCreate(false)
+      setName('')
+      setDescription('')
+      setMemberIds([])
+      router.push(`/lists/${id}` as any)
+    } catch (err) {
+      Toast.show({
+        type: 'error',
+        text1: 'Could not create list',
+        text2: err instanceof Error ? err.message : 'Try again.',
+      })
+    }
+  }
+
+  return (
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <Stack.Screen options={{ headerShown: false }} />
+
+      <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
+        <Pressable onPress={() => router.back()} hitSlop={8}>
+          <Ionicons name="chevron-back" size={24} color={colors.onSurface} />
+        </Pressable>
+        <Text style={[styles.headerTitle, { color: colors.onSurface }]}>Shared Lists</Text>
+        <Pressable
+          onPress={() => {
+            hapticLight()
+            setShowCreate(true)
+          }}
+          style={[styles.newBtn, { backgroundColor: colors.primary }]}
+        >
+          <Ionicons name="add" size={18} color={colors.onPrimary} />
+          <Text style={[styles.newBtnText, { color: colors.onPrimary }]}>New</Text>
+        </Pressable>
+      </View>
+
+      <ScrollView
+        contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 36, gap: 12 }}
+        showsVerticalScrollIndicator={false}
+      >
+        {isLoading ? (
+          <ActivityIndicator color={colors.primary} style={{ marginTop: 32 }} />
+        ) : (lists ?? []).length === 0 ? (
+          <View style={styles.empty}>
+            <Ionicons name="list-outline" size={52} color={colors.outlineVariant} />
+            <Text style={[styles.emptyTitle, { color: colors.onSurface }]}>
+              No shared lists yet
+            </Text>
+            <Text style={[styles.emptySub, { color: colors.onSurfaceVariant }]}>
+              Create a collaborative watchlist like "Friday Movie Night" and invite friends to add and vote on titles.
+            </Text>
+            <Pressable
+              onPress={() => setShowCreate(true)}
+              style={[styles.emptyCta, { backgroundColor: colors.primary }]}
+            >
+              <Text style={[styles.emptyCtaText, { color: colors.onPrimary }]}>
+                Create Shared List
+              </Text>
+            </Pressable>
+          </View>
+        ) : (
+          (lists ?? []).map((list) => (
+            <Pressable
+              key={list.id}
+              onPress={() => {
+                hapticLight()
+                router.push(`/lists/${list.id}` as any)
+              }}
+              style={[
+                styles.card,
+                {
+                  backgroundColor: colors.surfaceContainer,
+                  borderColor: 'rgba(255,255,255,0.06)',
+                },
+              ]}
+            >
+              <View style={[styles.iconBox, { backgroundColor: colors.surfaceContainerHighest }]}>
+                <Ionicons name="people-outline" size={20} color={colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.cardTitle, { color: colors.onSurface }]}>{list.name}</Text>
+                {list.description ? (
+                  <Text style={[styles.cardDesc, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
+                    {list.description}
+                  </Text>
+                ) : null}
+                <Text style={[styles.cardMeta, { color: colors.outline }]}>
+                  {list.member_count} member{list.member_count !== 1 ? 's' : ''} · {list.item_count} title
+                  {list.item_count !== 1 ? 's' : ''}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.outlineVariant} />
+            </Pressable>
+          ))
+        )}
+      </ScrollView>
+
+      {/* Create Shared List Modal */}
+      <Modal
+        visible={showCreate}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowCreate(false)}
+      >
+        <Pressable style={styles.backdrop} onPress={() => setShowCreate(false)}>
+          <Pressable
+            style={[styles.sheet, { backgroundColor: colors.surfaceContainer }]}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <View style={styles.handle} />
+            <Text style={[styles.sheetTitle, { color: colors.onSurface }]}>New Shared List</Text>
+
+            <TextInput
+              value={name}
+              onChangeText={setName}
+              placeholder="List name (e.g. Friday Movie Night)"
+              placeholderTextColor={colors.outline}
+              maxLength={60}
+              style={[
+                styles.input,
+                { backgroundColor: colors.surfaceContainerHighest, color: colors.onSurface },
+              ]}
+            />
+            <TextInput
+              value={description}
+              onChangeText={setDescription}
+              placeholder="Description (optional)"
+              placeholderTextColor={colors.outline}
+              maxLength={200}
+              style={[
+                styles.input,
+                { backgroundColor: colors.surfaceContainerHighest, color: colors.onSurface },
+              ]}
+            />
+
+            {acceptedFriends.length > 0 && (
+              <>
+                <Text style={[styles.inviteLabel, { color: colors.onSurfaceVariant }]}>
+                  Invite friends (optional)
+                </Text>
+                <ScrollView style={{ maxHeight: 170, marginBottom: 14 }}>
+                  {acceptedFriends.map((f) => {
+                    const picked = memberIds.includes(f.friend.id)
+                    return (
+                      <Pressable
+                        key={f.id}
+                        onPress={() => toggleMember(f.friend.id)}
+                        style={styles.memberRow}
+                      >
+                        <Text style={[styles.memberName, { color: colors.onSurface }]}>
+                          {f.friend.display_name || f.friend.username}{' '}
+                          <Text style={{ color: colors.onSurfaceVariant }}>@{f.friend.username}</Text>
+                        </Text>
+                        <Ionicons
+                          name={picked ? 'checkmark-circle' : 'ellipse-outline'}
+                          size={20}
+                          color={picked ? colors.primary : colors.outlineVariant}
+                        />
+                      </Pressable>
+                    )
+                  })}
+                </ScrollView>
+              </>
+            )}
+
+            <Pressable
+              onPress={handleCreate}
+              disabled={!name.trim() || createList.isPending}
+              style={[
+                styles.createBtn,
+                {
+                  backgroundColor: name.trim() ? colors.primary : colors.surfaceContainerHighest,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.createBtnText,
+                  { color: name.trim() ? colors.onPrimary : colors.onSurfaceVariant },
+                ]}
+              >
+                {createList.isPending ? 'Creating...' : 'Create List'}
+              </Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingBottom: 12,
+    gap: 10,
+  },
+  headerTitle: { fontFamily: 'Inter', fontSize: 20, fontWeight: '700', flex: 1 },
+  newBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  newBtnText: { fontFamily: 'Inter', fontSize: 13, fontWeight: '700' },
+  empty: { alignItems: 'center', paddingTop: 64, paddingHorizontal: 24, gap: 10 },
+  emptyTitle: { fontFamily: 'Inter', fontSize: 18, fontWeight: '700' },
+  emptySub: { fontFamily: 'Inter', fontSize: 14, textAlign: 'center', lineHeight: 20 },
+  emptyCta: {
+    marginTop: 8,
+    paddingHorizontal: 22,
+    paddingVertical: 12,
+    borderRadius: 999,
+  },
+  emptyCtaText: { fontFamily: 'Inter', fontSize: 14, fontWeight: '700' },
+  card: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  iconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardTitle: { fontFamily: 'Inter', fontSize: 16, fontWeight: '700' },
+  cardDesc: { fontFamily: 'Inter', fontSize: 13, marginTop: 2 },
+  cardMeta: { fontFamily: 'Inter', fontSize: 12, marginTop: 4 },
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    gap: 12,
+  },
+  handle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    alignSelf: 'center',
+    marginBottom: 4,
+  },
+  sheetTitle: { fontFamily: 'Inter', fontSize: 18, fontWeight: '700', marginBottom: 4 },
+  input: {
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontFamily: 'Inter',
+    fontSize: 14,
+  },
+  inviteLabel: { fontFamily: 'Inter', fontSize: 12, fontWeight: '600', marginTop: 4 },
+  memberRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+  },
+  memberName: { fontFamily: 'Inter', fontSize: 14, fontWeight: '600' },
+  createBtn: {
+    borderRadius: 999,
+    paddingVertical: 14,
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  createBtnText: { fontFamily: 'Inter', fontSize: 15, fontWeight: '700' },
+})

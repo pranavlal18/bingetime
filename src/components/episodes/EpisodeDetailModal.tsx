@@ -8,6 +8,7 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { getImageUrl } from '@/lib/tmdb'
 import { typography, spacing, borderRadius } from '@/theme'
 import { useTheme } from '@/contexts/ThemeContext'
+import { FriendEpisodeNotes } from '@/components/episodes/FriendEpisodeNotes'
 import type { EpisodeWithStatus } from '@/lib/queries/episodes'
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window')
@@ -17,6 +18,7 @@ interface EpisodeDetailModalProps {
   visible: boolean
   episode: EpisodeWithStatus | null
   seasonNumber: number
+  tmdbId?: number | null
   onClose: () => void
   onToggleWatched: (episode: EpisodeWithStatus) => void
   isPending: boolean
@@ -27,6 +29,7 @@ export default function EpisodeDetailModal({
   visible,
   episode,
   seasonNumber,
+  tmdbId = null,
   onClose,
   onToggleWatched,
   isPending,
@@ -280,6 +283,13 @@ export default function EpisodeDetailModal({
                 <Text style={styles.overviewText}>No overview available.</Text>
               </View>
             )}
+
+            <FriendEpisodeNotes
+              tmdbId={tmdbId}
+              seasonNumber={seasonNumber}
+              episodeNumber={episode.episodeNumber}
+              callerWatched={episode.watched}
+            />
           </View>
         </ScrollView>
 

@@ -265,6 +265,8 @@ export function useToggleEpisodeWatched() {
       // Refresh stats (weekly chart, watch time, catch-up rate, etc.)
       queryClient.invalidateQueries({ queryKey: ['stats'] })
       queryClient.invalidateQueries({ queryKey: wrappedKeys.all })
+      // Refresh spoiler-gated episode notes in case caller just watched/unwatched
+      queryClient.invalidateQueries({ queryKey: ['friends', 'episode-notes'] })
     },
   })
 }
@@ -370,6 +372,8 @@ export function useBatchMarkWatched() {
       // Refresh stats (weekly chart, watch time, catch-up rate, etc.)
       queryClient.invalidateQueries({ queryKey: ['stats'] })
       queryClient.invalidateQueries({ queryKey: wrappedKeys.all })
+      // Refresh spoiler-gated episode notes in case caller just watched/unwatched
+      queryClient.invalidateQueries({ queryKey: ['friends', 'episode-notes'] })
     },
   })
 }

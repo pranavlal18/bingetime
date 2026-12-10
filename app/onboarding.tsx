@@ -9,6 +9,7 @@ import {
   ScrollView,
   ActivityIndicator,
   Dimensions,
+  TextInput,
 } from 'react-native'
 import { FlashList } from '@shopify/flash-list'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -26,6 +27,7 @@ import { useGenres } from '@/lib/queries/discover'
 import { useOnboardingSuggestions } from '@/lib/queries/onboarding'
 import { addShowToLibrary, addMovieToLibrary } from '@/lib/queries/discover'
 import { upcomingKeys } from '@/lib/queries/upcoming'
+import { useMyProfile, useUpdateMyProfile } from '@/lib/queries/friends'
 import type { DiscoverResult } from '@/lib/queries/discover'
 
 const SCREEN_WIDTH = Dimensions.get('window').width
@@ -61,8 +63,13 @@ export default function OnboardingScreen() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const setOnboardingPending = useAppStore((s) => s.setOnboardingPending)
+  const setDisplayName = useAppStore((s) => s.setDisplayName)
+  const { data: myProfile } = useMyProfile()
+  const updateMyProfile = useUpdateMyProfile()
 
   const [step, setStep] = useState<0 | 1 | 2>(0)
+  const [usernameDraft, setUsernameDraft] = useState('')
+  const [displayNameDraft, setDisplayNameDraft] = useState('')
   const [tvGenreIds, setTvGenreIds] = useState<Set<number>>(new Set())
   const [movieGenreIds, setMovieGenreIds] = useState<Set<number>>(new Set())
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
@@ -77,10 +84,28 @@ export default function OnboardingScreen() {
     router.replace('/(tabs)/shows')
   }, [setOnboardingPending])
 
-  const handleNextFromWelcome = useCallback(() => {
+  const handleNextFromWelcome = useCallback(async () => {
     hapticLight()
+    const cleanHandle = usernameDraft.trim().toLowerCase().replace(/^@/, '')
+    const cleanName = displayNameDraft.trim()
+    if (cleanHandle || cleanName) {
+      try {
+        await updateMyProfile.mutateAsync({
+          ...(cleanHandle ? { username: cleanHandle } : {}),
+          ...(cleanName ? { display_name: cleanName } : {}),
+        })
+        if (cleanName) setDisplayName(cleanName)
+      } catch (err) {
+        Toast.show({
+          type: 'error',
+          text1: 'Could not save handle',
+          text2: err instanceof Error ? err.message : 'Choose 3–24 lowercase letters, numbers, or _.',
+        })
+        return
+      }
+    }
     setStep(1)
-  }, [])
+  }, [usernameDraft, displayNameDraft, updateMyProfile, setDisplayName])
 
   const handleContinueFromGenres = useCallback(() => {
     hapticLight()
@@ -375,6 +400,55 @@ export default function OnboardingScreen() {
                 </View>
               </View>
             ))}
+          </View>
+
+          {/* Your Profile Handle (for Friends) */}
+          <View
+            style={{
+              backgroundColor: colors.surfaceContainer,
+              borderRadius: 16,
+              padding: 16,
+              borderWidth: 1,
+              borderColor: colors.outlineVariant,
+              marginBottom: 16,
+              gap: 10,
+            }}
+          >
+            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.onSurface }}>
+              Pick your handle (optional)
+            </Text>
+            <TextInput
+              value={usernameDraft}
+              onChangeText={setUsernameDraft}
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder={myProfile?.username ? `@${myProfile.username}` : '@username (for friends)'}
+              placeholderTextColor={colors.outline}
+              maxLength={24}
+              style={{
+                backgroundColor: colors.surfaceContainerHigh,
+                borderRadius: 12,
+                paddingHorizontal: 14,
+                paddingVertical: 11,
+                color: colors.onSurface,
+                fontSize: 14,
+              }}
+            />
+            <TextInput
+              value={displayNameDraft}
+              onChangeText={setDisplayNameDraft}
+              placeholder="Display name"
+              placeholderTextColor={colors.outline}
+              maxLength={40}
+              style={{
+                backgroundColor: colors.surfaceContainerHigh,
+                borderRadius: 12,
+                paddingHorizontal: 14,
+                paddingVertical: 11,
+                color: colors.onSurface,
+                fontSize: 14,
+              }}
+            />
           </View>
 
           <View style={{ flex: 1 }} />

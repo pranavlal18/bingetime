@@ -2,12 +2,13 @@ import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { Platform } from 'react-native'
 import { mmkvAsyncStorage, mmkvLocalSync } from '@/lib/mmkv'
-import type { AppSettings, ViewMode, ThemeKey } from '@/types'
+import type { AppSettings, ViewMode, ThemeKey, AppIconKey } from '@/types'
 
 interface AppState extends AppSettings {
   setShowsViewMode: (mode: ViewMode) => void
   setMoviesViewMode: (mode: ViewMode) => void
   setTheme: (theme: ThemeKey) => void
+  setAppIcon: (icon: AppIconKey) => void
   notificationsEnabled: boolean
   setNotificationsEnabled: (enabled: boolean) => void
   hapticsEnabled: boolean
@@ -31,6 +32,7 @@ export const useAppStore = create<AppState>()(
       showsViewMode: 'poster-grid',
       moviesViewMode: 'poster-grid',
       theme: 'cinematic-dark',
+      appIcon: 'kinetic-light',
       notificationsEnabled: false,
       hapticsEnabled: true,
       displayName: null,
@@ -42,6 +44,7 @@ export const useAppStore = create<AppState>()(
       setShowsViewMode: (mode) => set({ showsViewMode: mode }),
       setMoviesViewMode: (mode) => set({ moviesViewMode: mode }),
       setTheme: (theme) => set({ theme }),
+      setAppIcon: (appIcon) => set({ appIcon }),
       setNotificationsEnabled: (enabled) => set({ notificationsEnabled: enabled }),
       setHapticsEnabled: (enabled) => set({ hapticsEnabled: enabled }),
       setDisplayName: (name) => set({ displayName: name }),

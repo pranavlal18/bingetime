@@ -30,6 +30,7 @@ import DetailTabs, { type DetailTabKey } from '@/components/detail/DetailTabs'
 import CastRow from '@/components/detail/CastRow'
 import TappableLogoPills from '@/components/detail/TappableLogoPills'
 import { useTitleCredits } from '@/lib/queries/credits'
+import { TitleFriendsSection } from '@/components/friends/TitleFriendsSection'
 
 import { isAired, getDaysUntilAiring, isNew, formatRuntime } from '@/utils'
 import type { EpisodeWithStatus } from '@/lib/queries/episodes'
@@ -938,6 +939,13 @@ export default function ShowDetailScreen() {
         <View style={styles.contentBody}>
           {activeTab === 'details' ? (
             <>
+              <TitleFriendsSection
+                tmdbId={resolvedTmdbId}
+                mediaType="show"
+                title={displayName}
+                posterPath={show?.poster_path ?? tmdbDetails?.poster_path ?? null}
+              />
+
               {/* Synopsis */}
               <View style={styles.synopsisSection}>
                 <Text style={styles.sectionLabel}>Synopsis</Text>
@@ -1193,6 +1201,7 @@ export default function ShowDetailScreen() {
         visible={showEpisodeModal}
         episode={selectedEpisode}
         seasonNumber={resolvedSeason}
+        tmdbId={resolvedTmdbId}
         onClose={handleCloseModal}
         onToggleWatched={handleModalToggle}
         isPending={selectedEpisode ? pendingEpisodeKeys.has(`${selectedEpisode.episodeNumber}`) : false}

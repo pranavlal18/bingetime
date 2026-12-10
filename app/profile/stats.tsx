@@ -26,6 +26,7 @@ import {
   useWatchTimeBreakdown,
   useRemainingCounts,
 } from '@/lib/queries/stats'
+import { useFriendLeaderboard } from '@/lib/queries/friends'
 import {
   StatBlock,
   SegmentedToggle,
@@ -70,6 +71,7 @@ export default function StatsScreen() {
   const { data: timeToWatch } = useTimeToWatchHours(tab)
   const { data: futureBars } = useFutureWatchTimeBars()
   const { data: finishDate } = useProjectedFinishDate(tab)
+  const { data: leaderboard } = useFriendLeaderboard(30)
   const { data: remaining } = useRemainingCounts(tab)
 
 
@@ -519,6 +521,81 @@ export default function StatsScreen() {
             </>
           )}
         </StatBlock>
+
+        {/* ══════════════════════════════════════════
+            12. Friends Leaderboard (Last 30 Days)
+            ══════════════════════════════════════════ */}
+        {leaderboard && leaderboard.length > 1 && (
+          <StatBlock title="Friends leaderboard (30 days)">
+            <View style={{ gap: 10 }}>
+              {leaderboard.map((entry, idx) => (
+                <Pressable
+                  key={entry.user_id}
+                  onPress={() => {
+                    if (!entry.is_me) {
+                      hapticLight()
+                      router.push(`/friends/${entry.user_id}` as any)
+                    }
+                  }}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 12,
+                    paddingVertical: 8,
+                    paddingHorizontal: 10,
+                    borderRadius: 12,
+                    backgroundColor: entry.is_me
+                      ? 'rgba(208, 188, 255, 0.12)'
+                      : 'rgba(255,255,255,0.03)',
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontFamily: 'Inter',
+                      fontSize: 14,
+                      fontWeight: '700',
+                      width: 24,
+                      color: idx === 0 ? colors.primary : colors.onSurfaceVariant,
+                    }}
+                  >
+                    #{idx + 1}
+                  </Text>
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      style={{
+                        fontFamily: 'Inter',
+                        fontSize: 14,
+                        fontWeight: entry.is_me ? '700' : '600',
+                        color: colors.onSurface,
+                      }}
+                    >
+                      {entry.is_me ? `You (@${entry.username})` : `@${entry.username}`}
+                    </Text>
+                    <Text
+                      style={{
+                        fontFamily: 'Inter',
+                        fontSize: 11,
+                        color: colors.onSurfaceVariant,
+                      }}
+                    >
+                      {entry.episodes} eps · {entry.movies} movies
+                    </Text>
+                  </View>
+                  <Text
+                    style={{
+                      fontFamily: 'Inter',
+                      fontSize: 15,
+                      fontWeight: '700',
+                      color: colors.primary,
+                    }}
+                  >
+                    {entry.hours}h
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </StatBlock>
+        )}
       </ScrollView>
     </View>
   )

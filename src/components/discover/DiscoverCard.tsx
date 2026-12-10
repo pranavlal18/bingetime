@@ -20,6 +20,7 @@ interface DiscoverCardProps {
   isAdding: boolean
   isRemoving: boolean
   isInLibrary: boolean
+  friendCount?: number
 }
 
 const DiscoverCard = memo(function DiscoverCard({
@@ -29,6 +30,7 @@ const DiscoverCard = memo(function DiscoverCard({
   isAdding,
   isRemoving,
   isInLibrary,
+  friendCount,
 }: DiscoverCardProps) {
   const { colors } = useTheme()
   const queryClient = useQueryClient()
@@ -161,10 +163,30 @@ const DiscoverCard = memo(function DiscoverCard({
       </View>
 
       <View style={styles.info}>
-        <View style={item.mediaType === 'tv' ? styles.tvBadge : styles.movieBadge}>
-          <Text style={styles.badgeText}>
-            {item.mediaType === 'tv' ? 'TV' : 'Movie'}
-          </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+          <View style={[item.mediaType === 'tv' ? styles.tvBadge : styles.movieBadge, { marginBottom: 0 }]}>
+            <Text style={styles.badgeText}>
+              {item.mediaType === 'tv' ? 'TV' : 'Movie'}
+            </Text>
+          </View>
+          {friendCount && friendCount > 0 ? (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                paddingHorizontal: 7,
+                paddingVertical: 2,
+                borderRadius: 999,
+                backgroundColor: colors.surfaceContainerHighest,
+              }}
+            >
+              <Ionicons name="people" size={10} color={colors.primary} />
+              <Text style={{ fontSize: 10, fontWeight: '600', color: colors.primary }}>
+                {friendCount} friend{friendCount > 1 ? 's' : ''}
+              </Text>
+            </View>
+          ) : null}
         </View>
 
         <Text style={styles.title} numberOfLines={2}>
