@@ -3,7 +3,7 @@
 // re-renders per frame. (useAnimatedProps text is not typed in the
 // installed Reanimated version — this is the plan's fallback path.)
 
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useState, type ReactNode } from 'react'
 import { Text, type StyleProp, type TextStyle } from 'react-native'
 import { MOTION, useReducedMotion } from './motion'
 
@@ -12,6 +12,8 @@ interface CountUpProps {
   format: (n: number) => string
   durationMs?: number
   style?: StyleProp<TextStyle>
+  render?: (formatted: string) => ReactNode
+  active?: boolean
 }
 
 const CountUp = memo(function CountUp({
@@ -19,15 +21,19 @@ const CountUp = memo(function CountUp({
   format,
   durationMs = MOTION.countUp,
   style,
+  render,
+  active = true,
 }: CountUpProps) {
   const reduced = useReducedMotion()
   const [display, setDisplay] = useState(0)
 
   useEffect(() => {
+    if (!active) return
     if (reduced) {
       setDisplay(value)
       return
     }
+    setDisplay(0)
     let raf = 0
     const start = Date.now()
     const tick = () => {
@@ -38,9 +44,11 @@ const CountUp = memo(function CountUp({
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [value, durationMs, reduced])
+  }, [value, durationMs, reduced, active])
 
-  return <Text style={style}>{format(display)}</Text>
+  const formatted = format(display)
+  if (render) return <>{render(formatted)}</>
+  return <Text style={style}>{formatted}</Text>
 })
 
 export default CountUp

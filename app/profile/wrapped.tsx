@@ -3,6 +3,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
+import { StatusBar } from 'expo-status-bar'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTheme } from '@/contexts/ThemeContext'
 import { useWrappedStats } from '@/lib/queries/wrapped'
@@ -10,6 +11,7 @@ import { wrappedYearFor } from '@/lib/wrapped/logic'
 import WrappedDeck from '@/components/wrapped/WrappedDeck'
 import SkeletonBlock from '@/components/skeletons/SkeletonBlock'
 import { hapticLight } from '@/utils/haptics'
+import { WRAPPED_COLORS } from '@/theme/wrappedTokens'
 
 export default function WrappedScreen() {
   const { colors } = useTheme()
@@ -28,7 +30,8 @@ export default function WrappedScreen() {
 
   if (isLoading) {
     return (
-      <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top + 24 }]}>
+      <View style={[styles.container, { backgroundColor: WRAPPED_COLORS.bg, paddingTop: insets.top + 24 }]}>
+        <StatusBar style="light" />
         <SkeletonBlock width={260} height={40} borderRadius={24} style={{ marginBottom: 16 }} />
         <SkeletonBlock width={200} height={20} borderRadius={10} style={{ marginBottom: 16 }} />
         <SkeletonBlock width={240} height={320} borderRadius={24} />
@@ -39,6 +42,18 @@ export default function WrappedScreen() {
   if (isError || !data) {
     return (
       <View style={[styles.center, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+        <Pressable
+          onPress={() => {
+            hapticLight()
+            close()
+          }}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Close Wrapped"
+          style={[styles.closeBtn, { top: insets.top + 12 }]}
+        >
+          <Ionicons name="close" size={22} color={colors.onSurfaceVariant} />
+        </Pressable>
         <Ionicons name="alert-circle-outline" size={56} color={colors.error} />
         <Text style={[styles.title, { color: colors.onSurface }]}>{`Couldn't load your ${year} Wrapped.`}</Text>
         <Text style={[styles.sub, { color: colors.onSurfaceVariant }]}>
@@ -65,6 +80,18 @@ export default function WrappedScreen() {
   if (data.totals.total_seconds === 0) {
     return (
       <View style={[styles.center, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+        <Pressable
+          onPress={() => {
+            hapticLight()
+            close()
+          }}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Close Wrapped"
+          style={[styles.closeBtn, { top: insets.top + 12 }]}
+        >
+          <Ionicons name="close" size={22} color={colors.onSurfaceVariant} />
+        </Pressable>
         <Ionicons name="film-outline" size={56} color={colors.primary} />
         <Text style={[styles.title, { color: colors.onSurface }]}>Your {year} stayed dark.</Text>
         <Text style={[styles.sub, { color: colors.onSurfaceVariant }]}>
@@ -108,6 +135,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
+  },
+  closeBtn: {
+    position: 'absolute',
+    right: 20,
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   title: {
     fontFamily: 'Inter',

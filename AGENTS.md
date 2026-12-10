@@ -22,9 +22,10 @@ No lint or test scripts are configured. `npm run typecheck` runs `tsc --noEmit` 
 EXPO_PUBLIC_SUPABASE_URL=
 EXPO_PUBLIC_SUPABASE_ANON_KEY=
 EXPO_PUBLIC_TMDB_API_KEY=
+EXA_API_KEY=
 ```
 
-All vars use `EXPO_PUBLIC_*` prefix (Expo convention for client-side env vars).
+`EXPO_PUBLIC_*` vars are inlined into the client bundle (Expo convention). `EXA_API_KEY` is a plain var: `app.config.ts` bridges it into `extra.exaApiKey`, which `src/lib/exa.ts` reads. Template: `.env.example`.
 
 ## Key paths
 
@@ -33,6 +34,7 @@ All vars use `EXPO_PUBLIC_*` prefix (Expo convention for client-side env vars).
 | `app/` | Expo Router screens (file-based routing) |
 | `app/_layout.tsx` | Root stack + QueryClientProvider + GestureHandlerRootView |
 | `app/(tabs)/` | Tab navigator (Shows, Movies, Discover, Profile) |
+| `src/lib/exa.ts` | Exa web search (searchWeb, highlights) |
 | `src/lib/queries/` | React Query hooks per domain (shows, movies, episodes, profile, discover) |
 | `src/stores/` | Zustand (viewMode, theme, recent searches) |
 | `src/types/` | All TS interfaces |

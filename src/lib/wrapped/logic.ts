@@ -122,29 +122,41 @@ export type PersonaIcon =
   | 'compass-outline'
   | 'heart-outline'
 
+export type PersonaId =
+  | 'marathoner'
+  | 'weekend-lounger'
+  | 'cinema-devotee'
+  | 'steady-streamer'
+  | 'explorer'
+  | 'genre-lover'
+  | 'quiet-watcher'
+
 export interface PersonaResult {
+  id: PersonaId
   title: string
+  shortTitle: string
   proof: string
   icon: PersonaIcon
 }
 
 export function getPersona(stats: WrappedStats): PersonaResult {
   const { totals, persona_signals: signals } = stats
-  // Bulk-imported histories often share one timestamp per episode, which
-  // inflates streak/weekend signals — skip those rules when unreliable.
-  const signalsReliable = signals.timestamps_distinct_ratio >= 0.5
 
-  if (signalsReliable && signals.biggest_day && signals.biggest_day.seconds >= 8 * 3600) {
+  if (signals.biggest_day && signals.biggest_day.seconds >= 8 * 3600) {
     return {
+      id: 'marathoner',
       title: 'The Marathoner',
+      shortTitle: 'MARATHONER',
       proof: `One day held ${formatDuration(signals.biggest_day.seconds).label}`,
       icon: 'flash',
     }
   }
 
-  if (signalsReliable && signals.weekend_pct !== null && signals.weekend_pct >= 65) {
+  if (signals.weekend_pct !== null && signals.weekend_pct >= 65) {
     return {
+      id: 'weekend-lounger',
       title: 'The Weekend Lounger',
+      shortTitle: 'WEEKEND LOUNGER',
       proof: `${signals.weekend_pct}% of your hours landed on weekends`,
       icon: 'sunny-outline',
     }
@@ -152,15 +164,19 @@ export function getPersona(stats: WrappedStats): PersonaResult {
 
   if (totals.total_seconds > 0 && totals.movie_seconds / totals.total_seconds >= 0.6) {
     return {
+      id: 'cinema-devotee',
       title: 'The Cinema Devotee',
+      shortTitle: 'CINEMA DEVOTEE',
       proof: `${formatDuration(totals.movie_seconds).label} went to films`,
       icon: 'film-outline',
     }
   }
 
-  if (signalsReliable && signals.longest_streak_days >= 14) {
+  if (signals.longest_streak_days >= 14) {
     return {
+      id: 'steady-streamer',
       title: 'The Steady Streamer',
+      shortTitle: 'STEADY STREAMER',
       proof: `${signals.longest_streak_days}-day streak`,
       icon: 'calendar-outline',
     }
@@ -168,7 +184,9 @@ export function getPersona(stats: WrappedStats): PersonaResult {
 
   if (totals.show_count >= 30) {
     return {
+      id: 'explorer',
       title: 'The Explorer',
+      shortTitle: 'EXPLORER',
       proof: `${totals.show_count} different shows`,
       icon: 'compass-outline',
     }
@@ -177,14 +195,18 @@ export function getPersona(stats: WrappedStats): PersonaResult {
   const topGenre = stats.genres[0]
   if (topGenre) {
     return {
+      id: 'genre-lover',
       title: `Certified ${topGenre.genre} Lover`,
-      proof: `${topGenre.pct}% of your hours were ${topGenre.genre}`,
+      shortTitle: `${topGenre.genre.toUpperCase()} LOVER`,
+      proof: `${Math.round(topGenre.pct)}% of your hours were ${topGenre.genre}`,
       icon: 'heart-outline',
     }
   }
 
   return {
+    id: 'quiet-watcher',
     title: 'The Quiet Watcher',
+    shortTitle: 'QUIET WATCHER',
     proof: `${formatDuration(totals.total_seconds).label} quietly accumulated`,
     icon: 'heart-outline',
   }
@@ -204,14 +226,6 @@ export type SlideKind =
   | 'persona'
   | 'finale'
 
-function hasSpecialData(stats: WrappedStats): boolean {
-  const signals = stats.persona_signals
-  if (specialKindForYear(stats.year) === 'bookends') {
-    return signals.first_watch !== null && signals.last_watch !== null
-  }
-  return stats.monthly.some((m) => m.seconds > 0)
-}
-
 export function buildSlides(
   stats: WrappedStats,
   prevStats?: WrappedStats | null,
@@ -220,13 +234,18 @@ export function buildSlides(
   const slides: SlideKind[] = ['intro']
 
   if (totals.total_seconds > 0) slides.push('time')
-  if (getYearOverYear(stats, prevStats) !== null) slides.push('yearOverYear')
   if (totals.episode_count > 0) slides.push('series')
   if (totals.movie_count > 0) slides.push('movies')
   if (stats.top_shows.length > 0) slides.push('topSeries')
-  if (hasSpecialData(stats)) slides.push('yearSpecial')
-  if (stats.genres.length > 0 && totals.genre_coverage_pct >= 30) slides.push('genres')
-  if (signals.biggest_day !== null || signals.longest_streak_days > 0) slides.push('persona')
+  if (stats.genres.length > 0) slides.push('genres')
+  if (
+    signals.biggest_day !== null ||
+    signals.longest_streak_days > 0 ||
+    stats.monthly.some((m) => m.seconds > 0)
+  ) {
+    slides.push('persona')
+  }
+  if (getYearOverYear(stats, prevStats) !== null) slides.push('yearOverYear')
 
   slides.push('finale')
   return slides

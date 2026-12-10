@@ -19,6 +19,7 @@ import { hapticLight } from '@/utils/haptics'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTheme } from '@/contexts/ThemeContext'
 import { searchMulti, searchMovieAgnostic, searchTv, getMovieDetails, getShowDetails, getImageUrl } from '@/lib/tmdb'
+import { parseTitleQuery, type ParsedQuery } from '@/lib/cactus/parseTitleQuery'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -51,35 +52,52 @@ export default function AddContentScreen() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState<string | null>(null)
+  const [parsed, setParsed] = useState<ParsedQuery | null>(null)
+  const [parseDismissed, setParseDismissed] = useState(false)
 
   const debouncedQuery = useMemo(() => query.trim(), [query])
 
-  // Debounced search
-  useEffect(() => {
-    if (!debouncedQuery) {
-      setResults([])
-      setError(null)
-      return
-    }
-    const timer = setTimeout(() => {
-      performSearch(debouncedQuery)
-    }, 300)
-    return () => clearTimeout(timer)
-  }, [debouncedQuery])
+  // The interpretation chip is only shown when parsing actually changed the
+  // search term and the user hasn't overridden it.
+  const activeParsed = parsed?.applied && !parseDismissed ? parsed : null
 
-  const performSearch = useCallback(async (searchQuery: string) => {
+  const parseDetail = useMemo(() => {
+    if (!activeParsed) return ''
+    return [
+      activeParsed.year,
+      activeParsed.season != null ? `S${activeParsed.season}` : null,
+      activeParsed.episode != null ? `E${activeParsed.episode}` : null,
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  }, [activeParsed])
+
+  const performSearch = useCallback(async (searchQuery: string, year?: string) => {
     setLoading(true)
     setError(null)
     try {
       const response = await searchMulti(searchQuery)
-      const filtered = (response.results || []).filter(
+      let matches = (response.results || []).filter(
         (r) => r.media_type === 'tv' || r.media_type === 'movie'
-      ).map((r) => ({
-        ...r,
-        media_type: r.media_type as MediaType,
-        genre_ids: r.genre_ids || [],
-      })) as SearchResult[]
-      setResults(filtered)
+      )
+
+      // /search/multi has no year param, so narrow client-side — but only when
+      // it doesn't wipe out the result set, since TMDb dates are often missing.
+      if (year) {
+        const dated = matches.filter((r) => {
+          const date = r.release_date || r.first_air_date
+          return !date || date.startsWith(year)
+        })
+        if (dated.length > 0) matches = dated
+      }
+
+      setResults(
+        matches.map((r) => ({
+          ...r,
+          media_type: r.media_type as MediaType,
+          genre_ids: r.genre_ids || [],
+        })) as SearchResult[]
+      )
     } catch (err) {
       if (__DEV__) console.error('Search error:', err)
       setError('Search failed. Please try again.')
@@ -88,6 +106,31 @@ export default function AddContentScreen() {
       setLoading(false)
     }
   }, [])
+
+  // Debounced: parse the query, then search. Parsing has its own fallback, so a
+  // query the parser can't structure searches exactly as typed.
+  useEffect(() => {
+    if (!debouncedQuery) {
+      setResults([])
+      setError(null)
+      setParsed(null)
+      return
+    }
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      const result = parseDismissed ? null : await parseTitleQuery(debouncedQuery)
+      if (cancelled) return
+      setParsed(result)
+      if (result?.applied && result.mediaType) {
+        setTab(result.mediaType === 'movie' ? 'movies' : 'shows')
+      }
+      performSearch(result?.applied ? result.title : debouncedQuery, result?.year)
+    }, 300)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [debouncedQuery, parseDismissed, performSearch])
 
   // Mutation to add show
   const addShowMutation = useMutation({
@@ -225,7 +268,10 @@ export default function AddContentScreen() {
           style={styles.searchInput}
           placeholder="Search for a show or movie..."
           value={query}
-          onChangeText={setQuery}
+          onChangeText={(text) => {
+            setQuery(text)
+            setParseDismissed(false)
+          }}
           placeholderTextColor={colors.onSurfaceVariant}
           autoFocus
           autoCapitalize="none"
@@ -234,6 +280,28 @@ export default function AddContentScreen() {
         />
         {loading && <ActivityIndicator size="small" color={colors.primary} style={styles.searchSpinner} />}
       </View>
+
+      {/* Parsed-query chip — tap to search the raw text instead */}
+      {activeParsed && (
+        <View style={styles.parseChipRow}>
+          <Pressable
+            onPress={() => {
+              hapticLight()
+              setParseDismissed(true)
+            }}
+            style={styles.parseChip}
+            accessibilityRole="button"
+            accessibilityHint="Searches exactly what you typed instead"
+            hitSlop={6}
+          >
+            <Ionicons name="sparkles" size={13} color={colors.primary} />
+            <Text style={styles.parseChipText} numberOfLines={1}>
+              Searching “{activeParsed.title}”{parseDetail ? ` · ${parseDetail}` : ''}
+            </Text>
+            <Ionicons name="close" size={13} color={colors.onSurfaceVariant} />
+          </Pressable>
+        </View>
+      )}
 
       {/* Tab Switcher */}
       <View style={styles.tabContainer}>
@@ -379,6 +447,25 @@ function createStyles(colors: any) {
       color: colors.onSurface,
     },
     searchSpinner: { marginLeft: -28, marginRight: 8 },
+    parseChipRow: { paddingHorizontal: 20, marginBottom: 10 },
+    parseChip: {
+      alignSelf: 'flex-start',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      maxWidth: '100%',
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 999,
+      backgroundColor: colors.surfaceContainerHighest,
+    },
+    parseChipText: {
+      flexShrink: 1,
+      fontFamily: 'Inter',
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.onSurfaceVariant,
+    },
     tabContainer: {
       flexDirection: 'row',
       backgroundColor: colors.surfaceContainer,

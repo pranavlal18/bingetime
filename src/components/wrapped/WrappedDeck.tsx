@@ -1,29 +1,38 @@
-// ─── WrappedDeck — splash host + paging story deck ───
+// ─── WrappedDeck — splash host + gesture-driven paging story deck + audio ───
 
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
-  FlatList,
+  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { router } from 'expo-router'
-import { ThemeContext, useTheme } from '@/contexts/ThemeContext'
-import { getThemePayload } from '@/themes'
-import { hapticLight } from '@/utils/haptics'
+import { router, useIsFocused } from 'expo-router'
+import { StatusBar } from 'expo-status-bar'
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+  type SharedValue,
+} from 'react-native-reanimated'
+import { hapticLight, hapticMedium, hapticSuccess } from '@/utils/haptics'
 import type { WrappedStats } from '@/lib/queries/wrapped'
 import {
   buildSlides,
   getPersona,
   splashVariantForYear,
-  themeKeyForWrappedYear,
   type SlideKind,
 } from '@/lib/wrapped/logic'
+import { WRAPPED_COLORS } from '@/theme/wrappedTokens'
+import { AmbientGlow } from './AmbientGlow'
+import { useWrappedSound } from './sound'
+import { WrappedShareModal } from './WrappedShareModal'
 import WrappedSplash from './WrappedSplash'
 import {
   FinaleSlide,
@@ -36,7 +45,6 @@ import {
   TimeSlide,
   TopSeriesSlide,
   YearOverYearSlide,
-  YearSpecialSlide,
 } from './slides'
 
 interface WrappedDeckProps {
@@ -45,35 +53,70 @@ interface WrappedDeckProps {
   onClose: () => void
 }
 
-export default function WrappedDeck({ stats, prevStats, onClose }: WrappedDeckProps) {
-  const outer = useTheme()
-  const yearTheme = themeKeyForWrappedYear(stats.year)
-  const skinValue = useMemo(
-    () => ({
-      themeKey: yearTheme,
-      colors: getThemePayload(yearTheme).colors,
-      tabBar: outer.tabBar,
-      glass: outer.glass,
-      availableThemes: outer.availableThemes,
-      setTheme: outer.setTheme,
-    }),
-    [yearTheme, outer.tabBar, outer.glass, outer.availableThemes, outer.setTheme],
-  )
+function SlideTransitionFrame({
+  index,
+  width,
+  scrollX,
+  children,
+}: {
+  index: number
+  width: number
+  scrollX: SharedValue<number>
+  children: ReactNode
+}) {
+  const animStyle = useAnimatedStyle(() => {
+    const progress = (scrollX.value - index * width) / Math.max(1, width)
+    const scale = interpolate(
+      progress,
+      [-1, 0, 1],
+      [0.9, 1, 0.9],
+      Extrapolation.CLAMP,
+    )
+    const opacity = interpolate(
+      progress,
+      [-0.9, 0, 0.9],
+      [0.3, 1, 0.3],
+      Extrapolation.CLAMP,
+    )
+    const translateX = interpolate(
+      progress,
+      [-1, 0, 1],
+      [-width * 0.1, 0, width * 0.1],
+      Extrapolation.CLAMP,
+    )
+    return {
+      opacity,
+      transform: [{ translateX }, { scale }],
+    }
+  })
 
   return (
-    <ThemeContext.Provider value={skinValue}>
-      <DeckInner stats={stats} prevStats={prevStats} onClose={onClose} />
-    </ThemeContext.Provider>
+    <Animated.View style={[{ width, flex: 1 }, animStyle]}>
+      {children}
+    </Animated.View>
   )
 }
 
-function DeckInner({ stats, prevStats, onClose }: WrappedDeckProps) {
-  const { colors } = useTheme()
+export default function WrappedDeck({ stats, prevStats, onClose }: WrappedDeckProps) {
   const insets = useSafeAreaInsets()
   const { width } = useWindowDimensions()
+  const isFocused = useIsFocused()
+  const [appActive, setAppActive] = useState(AppState.currentState === 'active')
   const [splashDone, setSplashDone] = useState(false)
   const [index, setIndex] = useState(0)
-  const listRef = useRef<FlatList<SlideKind>>(null)
+  const [shareOpen, setShareOpen] = useState(false)
+  const scrollRef = useRef<Animated.ScrollView>(null)
+  const scrollX = useSharedValue(0)
+  const prevSlideRef = useRef(0)
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      setAppActive(state === 'active')
+    })
+    return () => sub.remove()
+  }, [])
+
+  const sound = useWrappedSound(splashDone && isFocused && appActive)
 
   // Freeze the slide list the moment the splash completes: prev-year data
   // arriving later must never insert/shift slides under the user mid-view.
@@ -82,14 +125,59 @@ function DeckInner({ stats, prevStats, onClose }: WrappedDeckProps) {
   const slides = frozenSlides ?? liveSlides
   const persona = useMemo(() => getPersona(stats), [stats])
 
+  const scrollHandler = useAnimatedScrollHandler({
+    onScroll: (e) => {
+      scrollX.value = e.contentOffset.x
+    },
+  })
+
+  // Parallax ambient backdrop tracking scrollX
+  const backdropStyle = useAnimatedStyle(() => {
+    const maxScroll = Math.max(1, (slides.length - 1) * width)
+    const t = scrollX.value / maxScroll
+    return {
+      transform: [
+        { translateX: interpolate(t, [0, 1], [30, -50], Extrapolation.CLAMP) },
+        { translateY: interpolate(t, [0, 0.5, 1], [0, -24, 12], Extrapolation.CLAMP) },
+      ],
+    }
+  })
+
+  // Trigger audio + haptics whenever active slide index changes
+  useEffect(() => {
+    if (!splashDone) return
+    if (prevSlideRef.current === index) return
+    prevSlideRef.current = index
+    const kind = slides[index]
+    sound.playWhoosh()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    if (kind === 'finale') {
+      hapticSuccess()
+      timer = setTimeout(() => sound.playFinale(), 160)
+    } else if (kind === 'persona' || kind === 'topSeries') {
+      hapticMedium()
+      timer = setTimeout(() => sound.playReveal(), 180)
+    } else {
+      hapticLight()
+    }
+    return () => {
+      if (timer) clearTimeout(timer)
+    }
+  }, [index, splashDone, slides, sound])
+
+  const settleIndex = useCallback(
+    (offsetX: number) => {
+      const next = Math.max(0, Math.min(slides.length - 1, Math.round(offsetX / Math.max(1, width))))
+      setIndex((prev) => (prev !== next ? next : prev))
+    },
+    [slides.length, width],
+  )
+
   const goTo = useCallback(
     (next: number) => {
       const clamped = Math.max(0, Math.min(slides.length - 1, next))
-      setIndex((prev) => {
-        if (clamped !== prev) hapticLight()
-        return clamped
-      })
-      listRef.current?.scrollToOffset({ offset: clamped * width, animated: true })
+      setIndex(clamped)
+      scrollRef.current?.scrollTo({ x: clamped * width, y: 0, animated: true })
     },
     [slides.length, width],
   )
@@ -102,45 +190,50 @@ function DeckInner({ stats, prevStats, onClose }: WrappedDeckProps) {
   }, [stats, prevStats])
 
   const replay = useCallback(() => {
-    setIndex(0)
+    sound.playWhoosh()
     hapticLight()
-    listRef.current?.scrollToOffset({ offset: 0, animated: true })
-  }, [])
+    setIndex(0)
+    scrollRef.current?.scrollTo({ x: 0, y: 0, animated: true })
+  }, [sound])
 
   const renderSlide = useCallback(
-    (kind: SlideKind) => {
+    (kind: SlideKind, active: boolean) => {
       switch (kind) {
         case 'intro':
-          return <IntroSlide stats={stats} onAdvance={advance} />
+          return <IntroSlide stats={stats} active={active} onAdvance={advance} />
         case 'time':
-          return <TimeSlide stats={stats} />
+          return <TimeSlide stats={stats} active={active} onTick={sound.playTick} />
         case 'yearOverYear':
           return prevStats ? <YearOverYearSlide stats={stats} prevStats={prevStats} /> : null
         case 'series':
-          return <SeriesSlide stats={stats} />
+          return <SeriesSlide stats={stats} active={active} />
         case 'movies':
-          return <MoviesSlide stats={stats} />
+          return <MoviesSlide stats={stats} active={active} />
         case 'topSeries':
           return (
             <TopSeriesSlide
               stats={stats}
+              active={active}
               onOpenShow={(showId) => {
                 hapticLight()
                 router.push(`/show/${showId}`)
               }}
             />
           )
-        case 'yearSpecial':
-          return <YearSpecialSlide stats={stats} />
         case 'genres':
-          return <GenresSlide stats={stats} />
+          return <GenresSlide stats={stats} active={active} />
         case 'persona':
-          return <PersonaSlide stats={stats} persona={persona} />
+          return <PersonaSlide stats={stats} persona={persona} active={active} />
         case 'finale':
           return (
             <FinaleSlide
               stats={stats}
               persona={persona}
+              active={active}
+              onShare={() => {
+                hapticLight()
+                setShareOpen(true)
+              }}
               onOpenBreakdown={() => {
                 hapticLight()
                 router.push('/profile/wrapped-stats')
@@ -148,44 +241,92 @@ function DeckInner({ stats, prevStats, onClose }: WrappedDeckProps) {
               onReplay={replay}
             />
           )
+        default:
+          return null
       }
     },
-    [stats, prevStats, persona, advance, replay],
+    [stats, prevStats, persona, advance, replay, sound.playTick],
   )
 
   if (!splashDone) {
     return (
-      <WrappedSplash
-        posterPaths={stats.top_shows.map((s) => s.poster_path)}
-        onDone={handleSplashDone}
-        variant={splashVariantForYear(stats.year)}
-      />
+      <>
+        <StatusBar style="light" />
+        <WrappedSplash
+          posterPaths={stats.top_shows.map((s) => s.poster_path)}
+          onDone={handleSplashDone}
+          variant={splashVariantForYear(stats.year)}
+        />
+      </>
     )
   }
 
-  const isLast = index === slides.length - 1
-
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
+    <View style={styles.root}>
+      <StatusBar style="light" />
+      <Animated.View style={[StyleSheet.absoluteFill, backdropStyle]} pointerEvents="none">
+        <AmbientGlow color={WRAPPED_COLORS.purpleDeep} size={420} opacity={0.18} style={{ top: -60, left: -40 }} />
+        <AmbientGlow color={WRAPPED_COLORS.amberMid} size={340} opacity={0.1} style={{ bottom: -40, right: -60 }} />
+      </Animated.View>
+
+      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <View style={styles.segments}>
           {slides.map((kind, i) => (
-            <View
+            <Pressable
               key={`${kind}-${i}`}
-              style={[
-                styles.segment,
-                {
-                  backgroundColor:
-                    i === index
-                      ? colors.tertiary
-                      : i < index
-                        ? colors.primary
-                        : colors.surfaceContainerHighest,
-                },
-              ]}
-            />
+              onPress={() => goTo(i)}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel={`Go to slide ${i + 1}`}
+              style={styles.segmentHit}
+            >
+              <View
+                style={[
+                  styles.segment,
+                  {
+                    backgroundColor:
+                      i === index
+                        ? WRAPPED_COLORS.amberMid
+                        : i < index
+                          ? WRAPPED_COLORS.purpleMid
+                          : 'rgba(255, 255, 255, 0.14)',
+                  },
+                ]}
+              />
+            </Pressable>
           ))}
         </View>
+
+        <Pressable
+          onPress={() => {
+            hapticLight()
+            setShareOpen(true)
+          }}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Share Wrapped story"
+          style={styles.headerBtn}
+        >
+          <Ionicons name="share-outline" size={18} color={WRAPPED_COLORS.textSecondary} />
+        </Pressable>
+
+        <Pressable
+          onPress={() => {
+            hapticLight()
+            sound.toggleMute()
+          }}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={sound.muted ? 'Unmute Wrapped audio' : 'Mute Wrapped audio'}
+          style={styles.headerBtn}
+        >
+          <Ionicons
+            name={sound.muted ? 'volume-mute-outline' : 'volume-high-outline'}
+            size={18}
+            color={sound.muted ? WRAPPED_COLORS.textMuted : WRAPPED_COLORS.textSecondary}
+          />
+        </Pressable>
+
         <Pressable
           onPress={() => {
             hapticLight()
@@ -194,92 +335,55 @@ function DeckInner({ stats, prevStats, onClose }: WrappedDeckProps) {
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Close Wrapped"
-          style={styles.closeBtn}
+          style={styles.headerBtn}
         >
-          <Ionicons name="close" size={22} color={colors.onSurfaceVariant} />
+          <Ionicons name="close" size={20} color={WRAPPED_COLORS.textSecondary} />
         </Pressable>
       </View>
 
-      <FlatList<SlideKind>
-        ref={listRef}
-        data={slides}
-        keyExtractor={(kind, i) => `${kind}-${i}`}
-        extraData={index}
+      <Animated.ScrollView
+        ref={scrollRef}
         horizontal
         pagingEnabled
+        bounces={false}
         showsHorizontalScrollIndicator={false}
-        snapToInterval={width}
-        snapToAlignment="start"
-        decelerationRate="fast"
-        windowSize={2}
-        initialNumToRender={1}
-        removeClippedSubviews
-        getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
-        onMomentumScrollEnd={(e) => {
-          const next = Math.max(
-            0,
-            Math.min(slides.length - 1, Math.round(e.nativeEvent.contentOffset.x / width)),
-          )
-          if (next !== index) {
-            hapticLight()
-            setIndex(next)
+        scrollEventThrottle={16}
+        onScroll={scrollHandler}
+        onMomentumScrollEnd={(e) => settleIndex(e.nativeEvent.contentOffset.x)}
+        onScrollEndDrag={(e) => {
+          const vx = e.nativeEvent.velocity?.x ?? 0
+          if (Math.abs(vx) < 0.1) {
+            settleIndex(e.nativeEvent.contentOffset.x)
           }
         }}
-        renderItem={({ item, index: idx }) => (
-          <View style={{ width }}>
-            <SlideShell key={`${item}-${idx === index}`} active={idx === index}>
+        style={styles.list}
+      >
+        {slides.map((kind, idx) => (
+          <SlideTransitionFrame key={kind} index={idx} width={width} scrollX={scrollX}>
+            <SlideShell active={idx === index}>
               <ScrollView
+                nestedScrollEnabled
                 showsVerticalScrollIndicator={false}
-                contentContainerStyle={styles.slideScrollContent}
+                contentContainerStyle={[
+                  styles.slideScrollContent,
+                  { paddingBottom: Math.max(16, insets.bottom + 8) },
+                ]}
               >
-                {renderSlide(item)}
+                {renderSlide(kind, idx === index)}
               </ScrollView>
             </SlideShell>
-          </View>
-        )}
-        style={styles.list}
+          </SlideTransitionFrame>
+        ))}
+      </Animated.ScrollView>
+
+      <WrappedShareModal
+        visible={shareOpen}
+        stats={stats}
+        prevStats={prevStats}
+        persona={persona}
+        currentSlide={slides[index] ?? 'finale'}
+        onClose={() => setShareOpen(false)}
       />
-
-      <View style={[styles.controls, { paddingBottom: insets.bottom + 12 }]}>
-        <Pressable
-          onPress={() => goTo(index - 1)}
-          disabled={index === 0}
-          accessibilityRole="button"
-          accessibilityLabel="Previous slide"
-          style={[styles.navBtn, { opacity: index === 0 ? 0.4 : 1 }]}
-        >
-          <Ionicons name="chevron-back" size={18} color={colors.onSurfaceVariant} />
-          <Text style={[styles.navText, { color: colors.onSurfaceVariant }]}>Back</Text>
-        </Pressable>
-
-        <Text style={[styles.counter, { color: colors.onSurfaceVariant }]}>
-          {index + 1} / {slides.length}
-        </Text>
-
-        {isLast ? (
-          <Pressable
-            onPress={() => {
-              hapticLight()
-              onClose()
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Done"
-            style={[styles.nextBtn, { backgroundColor: colors.primary }]}
-          >
-            <Text style={[styles.nextText, { color: colors.onPrimary }]}>Done</Text>
-          </Pressable>
-        ) : (
-          <Pressable
-            onPress={advance}
-            accessibilityRole="button"
-            accessibilityLabel="Next slide"
-            style={[styles.nextBtn, { backgroundColor: colors.primary }]}
-          >
-            <Text style={[styles.nextText, { color: colors.onPrimary }]}>Next</Text>
-            <Ionicons name="chevron-forward" size={18} color={colors.onPrimary} />
-          </Pressable>
-        )}
-      </View>
     </View>
   )
 }
@@ -287,26 +391,33 @@ function DeckInner({ stats, prevStats, onClose }: WrappedDeckProps) {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+    backgroundColor: WRAPPED_COLORS.bg,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 20,
+    gap: 8,
+    paddingHorizontal: 18,
+    zIndex: 10,
   },
   segments: {
     flex: 1,
     flexDirection: 'row',
     gap: 4,
   },
-  segment: {
+  segmentHit: {
     flex: 1,
-    height: 4,
-    borderRadius: 2,
+    paddingVertical: 8,
   },
-  closeBtn: {
-    width: 44,
-    height: 44,
+  segment: {
+    height: 3,
+    borderRadius: 1.5,
+  },
+  headerBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -315,48 +426,6 @@ const styles = StyleSheet.create({
   },
   slideScrollContent: {
     flexGrow: 1,
-    paddingVertical: 16,
-  },
-  controls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: 10,
-  },
-  navBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    minHeight: 44,
-    minWidth: 44,
-    paddingHorizontal: 8,
-    justifyContent: 'center',
-  },
-  navText: {
-    fontFamily: 'Inter',
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  counter: {
-    fontFamily: 'Inter',
-    fontSize: 13,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
-  },
-  nextBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    minHeight: 44,
-    minWidth: 88,
-    paddingHorizontal: 20,
-    borderRadius: 22,
-    justifyContent: 'center',
-  },
-  nextText: {
-    fontFamily: 'Inter',
-    fontSize: 15,
-    fontWeight: '700',
+    paddingTop: 4,
   },
 })

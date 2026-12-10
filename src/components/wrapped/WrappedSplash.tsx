@@ -11,6 +11,7 @@ import {
 } from 'react-native'
 import { Image } from 'expo-image'
 import Animated, {
+  cancelAnimation,
   Easing,
   useAnimatedStyle,
   useSharedValue,
@@ -22,6 +23,7 @@ import { useTheme } from '@/contexts/ThemeContext'
 import { getImageUrl } from '@/lib/tmdb'
 import { MOTION, useReducedMotion } from './motion'
 import type { SplashVariant } from '@/lib/wrapped/logic'
+import { WRAPPED_COLORS, WRAPPED_FONTS } from '@/theme/wrappedTokens'
 
 interface WrappedSplashProps {
   posterPaths: Array<string | null>
@@ -60,6 +62,7 @@ function PosterTile({
       index * MOTION.stagger,
       withTiming(1, { duration: 450, easing: Easing.out(Easing.cubic) }),
     )
+    return () => cancelAnimation(p)
   }, [reduced, index, p])
 
   const style = useAnimatedStyle(() => {
@@ -142,6 +145,7 @@ const WrappedSplash = memo(function WrappedSplash({ posterPaths, onDone, variant
       -1,
       true,
     )
+    return () => cancelAnimation(logoOpacity)
   }, [reduced, logoOpacity])
   const logoStyle = useAnimatedStyle(() => ({ opacity: logoOpacity.value }))
 
@@ -157,7 +161,10 @@ const WrappedSplash = memo(function WrappedSplash({ posterPaths, onDone, variant
       easing: Easing.inOut(Easing.cubic),
     })
     const t = setTimeout(() => finishRef.current(), reduced ? 150 : MOTION.splash)
-    return () => clearTimeout(t)
+    return () => {
+      clearTimeout(t)
+      cancelAnimation(barProgress)
+    }
   }, [reduced, barProgress])
 
   const corners = useMemo(
@@ -172,7 +179,7 @@ const WrappedSplash = memo(function WrappedSplash({ posterPaths, onDone, variant
 
   return (
     <Pressable
-      style={[styles.root, { backgroundColor: colors.background }]}
+      style={[styles.root, { backgroundColor: WRAPPED_COLORS.bg }]}
       onPress={() => finishRef.current()}
       accessibilityRole="button"
       accessibilityLabel="Skip intro"
@@ -212,16 +219,16 @@ const WrappedSplash = memo(function WrappedSplash({ posterPaths, onDone, variant
         )}
 
         <Animated.View style={[styles.logoWrap, logoStyle]}>
-          <Animated.Text style={[styles.logo, { color: colors.primary }]}>BINGETIME</Animated.Text>
-          <Animated.Text style={[styles.logoSub, { color: colors.onSurfaceVariant }]}>
+          <Animated.Text style={[styles.logo, { color: WRAPPED_COLORS.amberStart }]}>BINGETIME</Animated.Text>
+          <Animated.Text style={[styles.logoSub, { color: WRAPPED_COLORS.textSecondary }]}>
             W R A P P E D
           </Animated.Text>
         </Animated.View>
       </View>
 
-      <View style={[styles.barTrack, { backgroundColor: colors.surfaceContainerHighest, left: windowW / 2 - 100 }]}>
+      <View style={[styles.barTrack, { backgroundColor: 'rgba(255,255,255,0.1)', left: windowW / 2 - 100 }]}>
         <Animated.View
-          style={[styles.barFill, { backgroundColor: colors.primary }, barStyle]}
+          style={[styles.barFill, { backgroundColor: WRAPPED_COLORS.purpleMid }, barStyle]}
         />
       </View>
 
@@ -253,17 +260,15 @@ const styles = StyleSheet.create({
     marginTop: 36,
   },
   logo: {
-    fontFamily: 'Inter',
-    fontSize: 21,
-    fontWeight: '800',
-    letterSpacing: 2,
+    fontFamily: WRAPPED_FONTS.display,
+    fontSize: 28,
+    letterSpacing: 3,
   },
   logoSub: {
-    fontFamily: 'Inter',
-    fontSize: 12,
-    fontWeight: '600',
+    fontFamily: WRAPPED_FONTS.bodySemi,
+    fontSize: 11,
     letterSpacing: 4,
-    marginTop: 6,
+    marginTop: 4,
   },
   barTrack: {
     position: 'absolute',

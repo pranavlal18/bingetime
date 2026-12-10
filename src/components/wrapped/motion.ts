@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from 'react'
 import { AccessibilityInfo } from 'react-native'
+import { useIsShareCapture } from './ShareCaptureContext'
 
 export const MOTION = {
   splash: 900,
@@ -13,6 +14,7 @@ export const MOTION = {
 } as const
 
 export function useReducedMotion(): boolean {
+  const isShare = useIsShareCapture()
   const [reduced, setReduced] = useState(false)
 
   useEffect(() => {
@@ -29,5 +31,5 @@ export function useReducedMotion(): boolean {
     }
   }, [])
 
-  return reduced
+  return isShare || reduced
 }
