@@ -16,6 +16,14 @@ export const MoviesSlide = memo(function MoviesSlide({
 }) {
   const longest = stats.movies.longest_film
   const dur = formatDuration(stats.totals.movie_seconds)
+  const theaterCount = stats.movies.theater_count ?? 0
+  const ottCount = stats.movies.ott_count ?? 0
+  const homeCount = stats.movies.home_count ?? 0
+  const notTheaterCount =
+    stats.movies.not_theater_count ?? Math.max(0, stats.movies.film_count - theaterCount)
+  const theaterPct = stats.movies.theater_pct ?? 0
+  const showVenuePill =
+    stats.movies.film_count > 0 && (theaterCount > 0 || ottCount > 0 || homeCount > 0)
   const filmStrip =
     stats.top_movies && stats.top_movies.length > 0
       ? stats.top_movies.slice(0, 5)
@@ -39,6 +47,13 @@ export const MoviesSlide = memo(function MoviesSlide({
         <Eyebrow icon="film-outline" text="MOVIE TIME" color={WRAPPED_COLORS.amberMid} />
         <Text style={styles.bigValue}>{dur.label}</Text>
         <Text style={styles.subtitle}>{formatMinutes(dur.totalMinutes)} minutes of cinema</Text>
+        {showVenuePill ? (
+          <View style={styles.venuePill}>
+            <Text style={styles.venuePillText}>
+              {theaterCount} IN THEATERS{theaterPct > 0 ? ` (${theaterPct}%)` : ''} · {notTheaterCount} AT HOME
+            </Text>
+          </View>
+        ) : null}
       </StaggerReveal>
 
       <View style={styles.grid}>
@@ -140,6 +155,21 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: WRAPPED_COLORS.textSecondary,
     marginTop: 2,
+  },
+  venuePill: {
+    marginTop: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(245, 158, 11, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.32)',
+  },
+  venuePillText: {
+    fontFamily: WRAPPED_FONTS.displayBold,
+    fontSize: 11,
+    letterSpacing: 1.1,
+    color: WRAPPED_COLORS.amberStart,
   },
   grid: {
     width: '100%',

@@ -13,7 +13,10 @@ import {
   IntroSlide,
   MoviesSlide,
   PersonaSlide,
+  PlatformsSlide,
   SeriesSlide,
+  TheaterFavoritesSlide,
+  TheaterSlide,
   TimeSlide,
   TopSeriesSlide,
   YearOverYearSlide,
@@ -45,8 +48,14 @@ export const WrappedShareCard = forwardRef<View, WrappedShareCardProps>(function
         return <SeriesSlide stats={stats} active />
       case 'movies':
         return <MoviesSlide stats={stats} active />
+      case 'theater':
+        return <TheaterSlide stats={stats} active />
+      case 'theaterFavorites':
+        return <TheaterFavoritesSlide stats={stats} active />
       case 'topSeries':
         return <TopSeriesSlide stats={stats} active onOpenShow={noop} />
+      case 'platforms':
+        return <PlatformsSlide stats={stats} active />
       case 'genres':
         return <GenresSlide stats={stats} active />
       case 'persona':

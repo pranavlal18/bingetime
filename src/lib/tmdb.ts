@@ -165,6 +165,75 @@ export async function getMovieWatchProviders(region: string = NETWORK_WATCH_REGI
   )
 }
 
+export interface TMDbTitleWatchProviders {
+  results?: Record<
+    string,
+    {
+      link?: string
+      flatrate?: TMDbWatchProvider[]
+      free?: TMDbWatchProvider[]
+      ads?: TMDbWatchProvider[]
+    }
+  >
+}
+
+export async function getMovieWatchProvidersForTitle(tmdbId: number) {
+  return tmdbFetch<TMDbTitleWatchProviders>(`/movie/${tmdbId}/watch/providers`)
+}
+
+/** Normalize TMDb network / watch-provider brand names across TV & Movies */
+export function normalizePlatformName(raw: string | null | undefined): string | null {
+  const name = raw?.trim()
+  if (!name) return null
+  const lower = name.toLowerCase()
+  if (lower === 'amazon' || lower.startsWith('amazon prime video')) return 'Prime Video'
+  if (lower.startsWith('netflix')) return 'Netflix'
+  if (lower.startsWith('apple tv')) return 'Apple TV+'
+  if (lower.includes('hotstar') || lower.includes('jiohotstar')) return 'JioHotstar'
+  if (lower.startsWith('disney+')) return 'Disney+'
+  if (lower === 'hbo' || lower === 'hbo max' || lower === 'max') return 'Max'
+  if (lower.startsWith('hulu')) return 'Hulu'
+  if (lower.startsWith('paramount+')) return 'Paramount+'
+  if (lower.startsWith('peacock')) return 'Peacock'
+  return name.replace(/\s+(with Ads|Standard with Ads|Basic with Ads)$/i, '').trim()
+}
+
+/** Pick best streaming (flatrate) provider name for a movie from TMDb watch/providers */
+export function pickFlatrateProviderName(
+  payload: TMDbTitleWatchProviders | null | undefined,
+  preferredRegion?: string
+): string | null {
+  const results = payload?.results
+  if (!results) return null
+
+  const localeRegion = (() => {
+    try {
+      const locale = Intl.DateTimeFormat().resolvedOptions().locale
+      const parts = locale.split(/[-_]/)
+      const maybe = parts[1]?.toUpperCase()
+      return maybe && maybe.length === 2 ? maybe : undefined
+    } catch {
+      return undefined
+    }
+  })()
+
+  const candidates = [preferredRegion, localeRegion, 'US', 'IN', 'GB'].filter(
+    (r): r is string => Boolean(r)
+  )
+
+  for (const reg of candidates) {
+    const first = results[reg]?.flatrate?.[0]?.provider_name
+    if (first) return normalizePlatformName(first)
+  }
+
+  for (const reg of Object.keys(results)) {
+    const first = results[reg]?.flatrate?.[0]?.provider_name
+    if (first) return normalizePlatformName(first)
+  }
+
+  return null
+}
+
 export interface TMDbGenre {
   id: number
   name: string

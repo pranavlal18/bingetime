@@ -3,7 +3,13 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
-import { getShowDetails } from '@/lib/tmdb'
+import {
+  getMovieWatchProvidersForTitle,
+  getShowBasicDetails,
+  getShowDetails,
+  normalizePlatformName,
+  pickFlatrateProviderName,
+} from '@/lib/tmdb'
 import type { Show } from '@/types'
 
 
@@ -881,6 +887,10 @@ export interface WatchTimeBreakdown {
   movieSeconds: number
   movieHours: number
   movieDays: number
+  theaterMovies: number
+  ottMovies: number
+  homeMovies: number
+  notTheaterMovies: number
 }
 
 async function fetchWatchTimeBreakdown(userId: string): Promise<WatchTimeBreakdown> {
@@ -907,24 +917,46 @@ async function fetchWatchTimeBreakdown(userId: string): Promise<WatchTimeBreakdo
     }
   }
 
-  // Movies
-  const { data: movieData, error: movieErr } = await supabase
+  // Movies (gracefully handle DB before 00020_movie_watch_medium is applied)
+  let movieRows: Array<{ watched?: boolean; watch_medium?: string | null; movies: any }> | null = null
+  const primaryMovieRes = await supabase
     .from('user_movies')
-    .select('watched, movies!inner(runtime)')
+    .select('watched, watch_medium, movies!inner(runtime)')
     .eq('user_id', userId)
     .eq('watched', true)
 
-  if (movieErr) throw new Error(movieErr.message)
+  if (primaryMovieRes.error) {
+    if (primaryMovieRes.error.code === '42703' || primaryMovieRes.error.message.includes('watch_medium')) {
+      const fallbackRes = await supabase
+        .from('user_movies')
+        .select('watched, movies!inner(runtime)')
+        .eq('user_id', userId)
+        .eq('watched', true)
+      if (fallbackRes.error) throw new Error(fallbackRes.error.message)
+      movieRows = fallbackRes.data as any
+    } else {
+      throw new Error(primaryMovieRes.error.message)
+    }
+  } else {
+    movieRows = primaryMovieRes.data as any
+  }
 
   let movieCount = 0
   let movieSeconds = 0
-  if (movieData) {
-    for (const row of movieData) {
+  let theaterMovies = 0
+  let ottMovies = 0
+  let homeMovies = 0
+  if (movieRows) {
+    for (const row of movieRows) {
       movieCount++
       const movie = Array.isArray(row.movies) ? row.movies[0] : row.movies
       movieSeconds += movie?.runtime ?? 2 * 3600
+      if (row.watch_medium === 'theater') theaterMovies++
+      else if (row.watch_medium === 'ott') ottMovies++
+      else if (row.watch_medium === 'home') homeMovies++
     }
   }
+  const notTheaterMovies = Math.max(0, movieCount - theaterMovies)
 
   return {
     showEpisodes,
@@ -935,6 +967,10 @@ async function fetchWatchTimeBreakdown(userId: string): Promise<WatchTimeBreakdo
     movieSeconds,
     movieHours: Math.round(movieSeconds / 3600),
     movieDays: Math.floor(movieSeconds / 86400),
+    theaterMovies,
+    ottMovies,
+    homeMovies,
+    notTheaterMovies,
   }
 }
 
@@ -944,6 +980,190 @@ export function useWatchTimeBreakdown() {
     queryKey: [...newStatsKeys.tabCounts(user?.id ?? ''), 'watchTime'] as const,
     queryFn: () => fetchWatchTimeBreakdown(user?.id ?? ''),
     staleTime: 1000 * 60 * 5,
+    enabled: !!user,
+  })
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  10c. Top OTT Platforms (Series & OTT Movies)
+// ══════════════════════════════════════════════════════════════════
+
+export interface OttPlatformStat {
+  platform: string
+  totalSeconds: number
+  showSeconds: number
+  movieSeconds: number
+  showCount: number
+  movieCount: number
+}
+
+export interface OttPlatformSummary {
+  overall: OttPlatformStat[]
+  seriesTop: OttPlatformStat[]
+  moviesTop: OttPlatformStat[]
+}
+
+async function fetchOttPlatformStats(userId: string): Promise<OttPlatformSummary> {
+  // 1. Shows with episodes seen
+  let showRows: Array<{ episodes_seen?: number; shows: any }> = []
+  const showPrimary = await supabase
+    .from('user_shows')
+    .select('episodes_seen, shows!inner(id, tmdb_id, average_runtime, primary_network)')
+    .eq('user_id', userId)
+    .gt('episodes_seen', 0)
+
+  if (showPrimary.error) {
+    if (showPrimary.error.code === '42703' || showPrimary.error.message.includes('primary_network')) {
+      const fb = await supabase
+        .from('user_shows')
+        .select('episodes_seen, shows!inner(id, tmdb_id, average_runtime)')
+        .eq('user_id', userId)
+        .gt('episodes_seen', 0)
+      if (fb.error) throw new Error(fb.error.message)
+      showRows = (fb.data as any[]) ?? []
+    } else {
+      throw new Error(showPrimary.error.message)
+    }
+  } else {
+    showRows = (showPrimary.data as any[]) ?? []
+  }
+
+  // 2. OTT-watched movies (gracefully fallback if 00021 not applied yet)
+  let movieRows: Array<{
+    watch_medium?: string | null
+    ott_platform?: string | null
+    movies: any
+  }> = []
+  const movPrimary = await supabase
+    .from('user_movies')
+    .select('watch_medium, ott_platform, movies!inner(id, tmdb_id, runtime)')
+    .eq('user_id', userId)
+    .eq('watched', true)
+
+  if (movPrimary.error) {
+    if (
+      movPrimary.error.code === '42703' ||
+      movPrimary.error.message.includes('ott_platform') ||
+      movPrimary.error.message.includes('watch_medium')
+    ) {
+      movieRows = []
+    } else {
+      throw new Error(movPrimary.error.message)
+    }
+  } else {
+    movieRows = ((movPrimary.data as any[]) ?? []).filter(
+      (r) => r.watch_medium === 'ott' || Boolean(r.ott_platform)
+    )
+  }
+
+  // Prepare show items & backfill missing primary_network for top 15 via TMDb
+  type ShowEntry = { id: string; tmdbId: number | null; secs: number; network: string | null }
+  const showEntries: ShowEntry[] = showRows
+    .map((row) => {
+      const s = Array.isArray(row.shows) ? row.shows[0] : row.shows
+      const eps = row.episodes_seen ?? 0
+      const secs = eps * (s?.average_runtime ?? 2520)
+      return {
+        id: s?.id as string,
+        tmdbId: (s?.tmdb_id as number | null) ?? null,
+        secs,
+        network: normalizePlatformName(s?.primary_network),
+      }
+    })
+    .filter((e) => e.secs > 0)
+    .sort((a, b) => b.secs - a.secs)
+
+  const missingShows = showEntries.filter((e) => !e.network && e.tmdbId).slice(0, 15)
+  if (missingShows.length > 0) {
+    await Promise.allSettled(
+      missingShows.map(async (entry) => {
+        if (!entry.tmdbId) return
+        const details = await getShowBasicDetails(entry.tmdbId)
+        const net = normalizePlatformName(details?.networks?.[0]?.name)
+        if (net) {
+          entry.network = net
+          // Lazily persist back to shared shows row when column exists
+          supabase
+            .from('shows')
+            .update({ primary_network: net })
+            .eq('id', entry.id)
+            .not('tmdb_id', 'is', null)
+            .then(() => undefined, () => undefined)
+        }
+      })
+    )
+  }
+
+  // Prepare OTT movie entries & resolve missing ott_platform from TMDb watch/providers
+  type MovieEntry = { tmdbId: number | null; secs: number; platform: string | null }
+  const movieEntries: MovieEntry[] = movieRows
+    .map((row) => {
+      const m = Array.isArray(row.movies) ? row.movies[0] : row.movies
+      return {
+        tmdbId: (m?.tmdb_id as number | null) ?? null,
+        secs: m?.runtime ?? 7200,
+        platform: normalizePlatformName(row.ott_platform),
+      }
+    })
+
+  const missingMovies = movieEntries.filter((e) => !e.platform && e.tmdbId).slice(0, 12)
+  if (missingMovies.length > 0) {
+    await Promise.allSettled(
+      missingMovies.map(async (entry) => {
+        if (!entry.tmdbId) return
+        const wp = await getMovieWatchProvidersForTitle(entry.tmdbId)
+        const name = pickFlatrateProviderName(wp)
+        if (name) entry.platform = name
+      })
+    )
+  }
+
+  const map = new Map<string, OttPlatformStat>()
+  const ensure = (platform: string): OttPlatformStat => {
+    let row = map.get(platform)
+    if (!row) {
+      row = { platform, totalSeconds: 0, showSeconds: 0, movieSeconds: 0, showCount: 0, movieCount: 0 }
+      map.set(platform, row)
+    }
+    return row
+  }
+
+  for (const s of showEntries) {
+    if (!s.network) continue
+    const agg = ensure(s.network)
+    agg.showSeconds += s.secs
+    agg.totalSeconds += s.secs
+    agg.showCount += 1
+  }
+
+  for (const m of movieEntries) {
+    if (!m.platform) continue
+    const agg = ensure(m.platform)
+    agg.movieSeconds += m.secs
+    agg.totalSeconds += m.secs
+    agg.movieCount += 1
+  }
+
+  const all = Array.from(map.values())
+  return {
+    overall: [...all].sort((a, b) => b.totalSeconds - a.totalSeconds).slice(0, 6),
+    seriesTop: all
+      .filter((p) => p.showCount > 0)
+      .sort((a, b) => b.showSeconds - a.showSeconds)
+      .slice(0, 5),
+    moviesTop: all
+      .filter((p) => p.movieCount > 0)
+      .sort((a, b) => b.movieSeconds - a.movieSeconds)
+      .slice(0, 5),
+  }
+}
+
+export function useOttPlatformStats() {
+  const { user } = useAuth()
+  return useQuery({
+    queryKey: [...newStatsKeys.tabCounts(user?.id ?? ''), 'ottPlatforms'] as const,
+    queryFn: () => fetchOttPlatformStats(user?.id ?? ''),
+    staleTime: 1000 * 60 * 15,
     enabled: !!user,
   })
 }

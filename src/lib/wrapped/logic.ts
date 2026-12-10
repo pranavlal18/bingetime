@@ -220,7 +220,10 @@ export type SlideKind =
   | 'yearOverYear'
   | 'series'
   | 'movies'
+  | 'theater'
+  | 'theaterFavorites'
   | 'topSeries'
+  | 'platforms'
   | 'yearSpecial'
   | 'genres'
   | 'persona'
@@ -236,7 +239,10 @@ export function buildSlides(
   if (totals.total_seconds > 0) slides.push('time')
   if (totals.episode_count > 0) slides.push('series')
   if (totals.movie_count > 0) slides.push('movies')
+  if ((stats.movies.theater_count ?? 0) > 0) slides.push('theater')
+  if ((stats.movies.theater_favorites?.length ?? 0) > 0) slides.push('theaterFavorites')
   if (stats.top_shows.length > 0) slides.push('topSeries')
+  if ((stats.platforms?.length ?? 0) > 0) slides.push('platforms')
   if (stats.genres.length > 0) slides.push('genres')
   if (
     signals.biggest_day !== null ||

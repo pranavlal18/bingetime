@@ -12,6 +12,7 @@ export interface Show {
   last_air_date: string | null
   average_runtime: number | null // in seconds
   genres: string[] | null // Add genres here
+  primary_network?: string | null
 }
 
 export interface Season {
@@ -86,10 +87,14 @@ export interface Movie {
   genres: string[] | null
 }
 
+export type WatchMedium = 'theater' | 'ott' | 'home'
+
 export interface UserMovie {
   movie_id: string
   watched: boolean
   watched_at: string | null
+  watch_medium?: WatchMedium | null
+  ott_platform?: string | null
   is_watchlist: boolean
   is_favorited: boolean
 }

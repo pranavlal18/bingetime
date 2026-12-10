@@ -1,6 +1,6 @@
 // ─── Movie Detail — Stitch-aligned ───
 
-import { useCallback, useRef, useMemo } from 'react'
+import { useCallback, useEffect, useRef, useMemo, useState } from 'react'
 import {
   View,
   Text,
@@ -17,8 +17,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Image } from 'expo-image'
 import { Ionicons } from '@expo/vector-icons'
 import { LinearGradient } from 'expo-linear-gradient'
-import { hapticLight } from '@/utils/haptics'
-import { useMovie, useToggleMovieWatched, useToggleMovieFavorite } from '@/lib/queries/movies'
+import { hapticLight, hapticSuccess } from '@/utils/haptics'
+import {
+  useMovie,
+  useSetMovieWatchMedium,
+  useToggleMovieWatched,
+  useToggleMovieFavorite,
+} from '@/lib/queries/movies'
+import type { WatchMedium } from '@/types'
 import { getMovieDetails, getImageUrl } from '@/lib/tmdb'
 import { useQuery } from '@tanstack/react-query'
 import LibraryToggle from '@/components/ui/LibraryToggle'
@@ -33,6 +39,27 @@ import { useTheme } from '@/contexts/ThemeContext'
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window')
 const BACKDROP_HEIGHT = 320
+
+const WATCH_VENUE_OPTIONS: Array<{
+  key: WatchMedium
+  label: string
+  icon: keyof typeof Ionicons.glyphMap
+}> = [
+  { key: 'theater', label: 'Theater', icon: 'ticket-outline' },
+  { key: 'ott', label: 'OTT', icon: 'play-circle-outline' },
+  { key: 'home', label: 'Home / TV', icon: 'home-outline' },
+]
+
+const OTT_PLATFORM_CHIPS = [
+  'Netflix',
+  'Prime Video',
+  'Disney+',
+  'Apple TV+',
+  'JioHotstar',
+  'Max',
+  'Hulu',
+  'Other',
+] as const
 
 export default function MovieDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -198,6 +225,7 @@ export default function MovieDetailScreen() {
     color: colors.onPrimary,
   },
   watchedButton: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -205,10 +233,109 @@ export default function MovieDetailScreen() {
     backgroundColor: 'rgba(76, 175, 80, 0.1)',
     borderRadius: borderRadius.full,
     paddingVertical: 14,
-    paddingHorizontal: 24,
-    marginBottom: 24,
+    paddingHorizontal: 18,
     borderWidth: 1,
     borderColor: 'rgba(76, 175, 80, 0.3)',
+  },
+  watchedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 12,
+  },
+  venueBadgeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: borderRadius.full,
+    paddingVertical: 14,
+    paddingHorizontal: 14,
+    backgroundColor: colors.surfaceContainer,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+  },
+  venueBadgeBtnActive: {
+    backgroundColor: 'rgba(208, 188, 255, 0.14)',
+    borderColor: colors.primary,
+  },
+  venueBadgeText: {
+    fontSize: typography.labelMd.fontSize,
+    fontWeight: '600',
+    color: colors.onSurfaceVariant,
+  },
+  venuePromptCard: {
+    backgroundColor: colors.surfaceContainer,
+    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    padding: 12,
+    marginBottom: 24,
+    gap: 10,
+  },
+  venuePromptHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  venuePromptTitle: {
+    fontFamily: 'Inter',
+    fontSize: typography.labelMd.fontSize,
+    fontWeight: '600',
+    color: colors.onSurface,
+  },
+  venuePromptHint: {
+    fontFamily: 'Inter',
+    fontSize: 11,
+    color: colors.outline,
+  },
+  venuePillsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  venuePill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 9,
+    paddingHorizontal: 8,
+    borderRadius: borderRadius.full,
+    backgroundColor: colors.surfaceContainerHighest,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+  },
+  venuePillActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  venuePillText: {
+    fontFamily: 'Inter',
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.onSurface,
+  },
+  ottSubRow: {
+    gap: 6,
+    paddingTop: 2,
+  },
+  ottChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: borderRadius.full,
+    backgroundColor: colors.surfaceContainerHighest,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+  },
+  ottChipActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  ottChipText: {
+    fontFamily: 'Inter',
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.onSurfaceVariant,
   },
   watchedText: {
     fontSize: typography.labelMd.fontSize,
@@ -285,7 +412,10 @@ export default function MovieDetailScreen() {
 
   const { data: movie, isLoading, error, refetch } = useMovie(id)
   const toggleWatchedMutation = useToggleMovieWatched()
+  const setWatchMediumMutation = useSetMovieWatchMedium()
   const toggleFavoriteMutation = useToggleMovieFavorite()
+  const [showVenuePrompt, setShowVenuePrompt] = useState(false)
+  const autoHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Resolve TMDb ID — either from the DB record or directly from the param
   const resolvedTmdbId = movie?.tmdb_id ?? (isTmdbIdParam ? parseInt(id, 10) : null)
@@ -308,14 +438,43 @@ export default function MovieDetailScreen() {
   const runtime = movie?.runtime || tmdbDetails?.runtime || null
   const runtimeDisplay = runtime ? `${Math.floor(runtime / 60)}h ${runtime % 60}m` : null
   const isWatched = movie?.watched ?? false
+  const watchMedium = movie?.watch_medium ?? null
+  const activeVenue = WATCH_VENUE_OPTIONS.find((v) => v.key === watchMedium) ?? null
   const overview = tmdbDetails?.overview || 'No overview available.'
   const displayTitle = movie?.title || tmdbDetails?.title || 'Unknown'
 
-  const handleToggleWatched = useCallback(() => {
-    if (movie) {
-      toggleWatchedMutation.mutate(movie.id)
+  useEffect(() => {
+    return () => {
+      if (autoHideTimerRef.current) clearTimeout(autoHideTimerRef.current)
     }
-  }, [movie, toggleWatchedMutation])
+  }, [])
+
+  const clearAutoHide = useCallback(() => {
+    if (autoHideTimerRef.current) {
+      clearTimeout(autoHideTimerRef.current)
+      autoHideTimerRef.current = null
+    }
+  }, [])
+
+  const handleToggleWatched = useCallback(async () => {
+    if (!movie) return
+    const markingWatched = !movie.watched
+    clearAutoHide()
+    try {
+      await toggleWatchedMutation.mutateAsync(movie.id)
+      if (markingWatched) {
+        setShowVenuePrompt(true)
+        autoHideTimerRef.current = setTimeout(() => {
+          setShowVenuePrompt(false)
+          autoHideTimerRef.current = null
+        }, 7000)
+      } else {
+        setShowVenuePrompt(false)
+      }
+    } catch {
+      // handled in mutation
+    }
+  }, [movie, toggleWatchedMutation, clearAutoHide])
 
   const handleBack = useCallback(() => {
     hapticLight()
@@ -445,18 +604,167 @@ export default function MovieDetailScreen() {
             </View>
           </View>
 
-          {/* ── Watched Status (library items only) ── */}
+          {/* ── Watched Status + 3-Pill Watch Venue (library items only) ── */}
           {movie && isWatched ? (
-            <Pressable onPress={handleToggleWatched}>
-              {({ pressed }) => (
-                <View style={[styles.watchedButton, pressed && { opacity: 0.9 }]}>
-                  <Ionicons name="checkmark-circle" size={18} color={colors.success} />
-                  <Text style={styles.watchedText}>Watched</Text>
+            <>
+              <View style={[styles.watchedRow, !showVenuePrompt && { marginBottom: 24 }]}>
+                <Pressable
+                  onPress={handleToggleWatched}
+                  disabled={toggleWatchedMutation.isPending}
+                  style={{ flex: 1 }}
+                >
+                  {({ pressed }) => (
+                    <View style={[styles.watchedButton, pressed && { opacity: 0.9 }]}>
+                      <Ionicons name="checkmark-circle" size={18} color={colors.success} />
+                      <Text style={styles.watchedText}>Watched</Text>
+                    </View>
+                  )}
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    hapticLight()
+                    clearAutoHide()
+                    setShowVenuePrompt((prev) => !prev)
+                  }}
+                  style={[
+                    styles.venueBadgeBtn,
+                    activeVenue?.key === 'theater' && styles.venueBadgeBtnActive,
+                  ]}
+                >
+                  <Ionicons
+                    name={activeVenue?.icon ?? 'film-outline'}
+                    size={16}
+                    color={activeVenue?.key === 'theater' ? colors.primary : colors.onSurfaceVariant}
+                  />
+                  <Text
+                    style={[
+                      styles.venueBadgeText,
+                      activeVenue?.key === 'theater' && { color: colors.primary },
+                    ]}
+                  >
+                    {watchMedium === 'ott' && movie.ott_platform
+                      ? movie.ott_platform
+                      : activeVenue
+                        ? activeVenue.label
+                        : 'Venue'}
+                  </Text>
+                </Pressable>
+              </View>
+
+              {showVenuePrompt && (
+                <View style={styles.venuePromptCard}>
+                  <View style={styles.venuePromptHeader}>
+                    <View>
+                      <Text style={styles.venuePromptTitle}>Where did you watch this?</Text>
+                      <Text style={styles.venuePromptHint}>
+                        Skip to count as not theater watch
+                      </Text>
+                    </View>
+                    <Pressable
+                      onPress={() => {
+                        hapticLight()
+                        clearAutoHide()
+                        setShowVenuePrompt(false)
+                      }}
+                      hitSlop={8}
+                    >
+                      <Ionicons name="close" size={18} color={colors.outline} />
+                    </Pressable>
+                  </View>
+
+                  <View style={styles.venuePillsRow}>
+                    {WATCH_VENUE_OPTIONS.map((opt) => {
+                      const selected = watchMedium === opt.key
+                      return (
+                        <Pressable
+                          key={opt.key}
+                          onPress={async () => {
+                            clearAutoHide()
+                            const next: WatchMedium | null = selected ? null : opt.key
+                            try {
+                              await setWatchMediumMutation.mutateAsync({
+                                movieId: movie.id,
+                                watchMedium: next,
+                              })
+                              hapticSuccess()
+                              // Keep prompt open when picking OTT so user can optionally tag the platform
+                              if (next !== 'ott') {
+                                setShowVenuePrompt(false)
+                              }
+                            } catch {
+                              // toast shown in hook
+                            }
+                          }}
+                          disabled={setWatchMediumMutation.isPending}
+                          style={[styles.venuePill, selected && styles.venuePillActive]}
+                        >
+                          <Ionicons
+                            name={opt.icon}
+                            size={15}
+                            color={selected ? colors.onPrimary : colors.primary}
+                          />
+                          <Text
+                            style={[
+                              styles.venuePillText,
+                              selected && { color: colors.onPrimary },
+                            ]}
+                          >
+                            {opt.label}
+                          </Text>
+                        </Pressable>
+                      )
+                    })}
+                  </View>
+
+                  {watchMedium === 'ott' && (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.ottSubRow}
+                    >
+                      {OTT_PLATFORM_CHIPS.map((platform) => {
+                        const isPicked = movie.ott_platform === platform
+                        return (
+                          <Pressable
+                            key={platform}
+                            onPress={async () => {
+                              clearAutoHide()
+                              try {
+                                await setWatchMediumMutation.mutateAsync({
+                                  movieId: movie.id,
+                                  watchMedium: 'ott',
+                                  ottPlatform: isPicked ? null : platform,
+                                })
+                                hapticSuccess()
+                                setShowVenuePrompt(false)
+                              } catch {
+                                // toast shown in hook
+                              }
+                            }}
+                            style={[styles.ottChip, isPicked && styles.ottChipActive]}
+                          >
+                            <Text
+                              style={[
+                                styles.ottChipText,
+                                isPicked && { color: colors.onPrimary },
+                              ]}
+                            >
+                              {platform}
+                            </Text>
+                          </Pressable>
+                        )
+                      })}
+                    </ScrollView>
+                  )}
                 </View>
               )}
-            </Pressable>
+            </>
           ) : movie && !isWatched ? (
-            <Pressable onPress={handleToggleWatched}>
+            <Pressable
+              onPress={handleToggleWatched}
+              disabled={toggleWatchedMutation.isPending}
+            >
               {({ pressed }) => (
                 <View style={[styles.watchButton, pressed && styles.watchButtonPressed]}>
                   <Ionicons name="checkmark" size={18} color={colors.onPrimary} />

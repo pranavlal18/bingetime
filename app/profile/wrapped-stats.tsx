@@ -122,9 +122,25 @@ export default function WrappedStatsScreen() {
     ],
     ['Episodes', String(stats.totals.episode_count)],
     ['Films', String(stats.totals.movie_count)],
+    ...(stats.movies.theater_count && stats.movies.theater_count > 0
+      ? ([
+          [
+            'In theaters',
+            `${stats.movies.theater_count} film${stats.movies.theater_count === 1 ? '' : 's'} (${stats.movies.theater_pct ?? 0}%)`,
+          ],
+        ] as Array<[string, string]>)
+      : []),
     ['Shows', String(stats.totals.show_count)],
     ['Active days', String(stats.totals.active_days)],
     ['Top series', topShow ? `${topShow.name} - ${formatDuration(topShow.seconds).label}` : '-'],
+    ...(stats.platforms && stats.platforms.length > 0
+      ? ([
+          [
+            'Top OTT',
+            `${stats.platforms[0].platform} - ${formatDuration(stats.platforms[0].seconds).label}`,
+          ],
+        ] as Array<[string, string]>)
+      : []),
     ['Top genre', topGenre ? `${topGenre.genre} - ${topGenre.pct}%` : '-'],
     [
       'Biggest day',

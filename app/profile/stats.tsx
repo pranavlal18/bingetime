@@ -24,6 +24,7 @@ import {
   useFutureWatchTimeBars,
   useProjectedFinishDate,
   useWatchTimeBreakdown,
+  useOttPlatformStats,
   useRemainingCounts,
 } from '@/lib/queries/stats'
 import { useFriendLeaderboard } from '@/lib/queries/friends'
@@ -71,6 +72,7 @@ export default function StatsScreen() {
   const { data: timeToWatch } = useTimeToWatchHours(tab)
   const { data: futureBars } = useFutureWatchTimeBars()
   const { data: finishDate } = useProjectedFinishDate(tab)
+  const { data: ottPlatforms } = useOttPlatformStats()
   const { data: leaderboard } = useFriendLeaderboard(30)
   const { data: remaining } = useRemainingCounts(tab)
 
@@ -317,6 +319,98 @@ export default function StatsScreen() {
           </Text>
         </StatBlock>
 
+        {/* ══════════════════════════════════════════
+            3b. Theater vs OTT — Movies only
+            ══════════════════════════════════════════ */}
+        {tab === 'movies' && (
+          <StatBlock
+            title="Where you watched"
+            empty={!watchTime || watchTime.movieCount === 0}
+            emptyMessage="Mark movies watched to track theater vs OTT"
+          >
+            {watchTime && watchTime.movieCount > 0 && (
+              <>
+                <Text
+                  style={{
+                    fontFamily: 'Inter',
+                    fontSize: 28,
+                    fontWeight: '700',
+                    color: colors.onSurface,
+                    lineHeight: 34,
+                  }}
+                >
+                  {formatNumber(watchTime.theaterMovies)}{' '}
+                  <Text style={{ fontSize: 16, fontWeight: '600', color: colors.primary }}>
+                    in theaters
+                  </Text>
+                </Text>
+                <Text
+                  style={{
+                    fontFamily: 'Inter',
+                    fontSize: 11,
+                    fontWeight: '500',
+                    color: colors.secondary,
+                    marginTop: 2,
+                    marginBottom: 14,
+                    letterSpacing: 0.4,
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  {Math.round((100 * watchTime.theaterMovies) / watchTime.movieCount)}% theater ·{' '}
+                  {formatNumber(watchTime.notTheaterMovies)} not theater
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {[
+                    { label: 'Theater', value: watchTime.theaterMovies, highlight: true },
+                    { label: 'OTT', value: watchTime.ottMovies, highlight: false },
+                    {
+                      label: 'Home / Other',
+                      value: Math.max(0, watchTime.notTheaterMovies - watchTime.ottMovies),
+                      highlight: false,
+                    },
+                  ].map((item) => (
+                    <View
+                      key={item.label}
+                      style={{
+                        flex: 1,
+                        paddingVertical: 10,
+                        paddingHorizontal: 10,
+                        borderRadius: 12,
+                        backgroundColor: item.highlight
+                          ? 'rgba(208, 188, 255, 0.14)'
+                          : colors.surfaceContainerHighest,
+                        alignItems: 'center',
+                        gap: 2,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontFamily: 'Inter',
+                          fontSize: 18,
+                          fontWeight: '700',
+                          color: item.highlight ? colors.primary : colors.onSurface,
+                        }}
+                      >
+                        {formatNumber(item.value)}
+                      </Text>
+                      <Text
+                        style={{
+                          fontFamily: 'Inter',
+                          fontSize: 11,
+                          fontWeight: '600',
+                          color: colors.onSurfaceVariant,
+                        }}
+                      >
+                        {item.label}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              </>
+            )}
+          </StatBlock>
+        )}
+
 
 
         {/* ══════════════════════════════════════════
@@ -337,6 +431,121 @@ export default function StatsScreen() {
             )}
           </StatBlock>
         )}
+
+        {/* ══════════════════════════════════════════
+             5b. Most-Watched OTT Platforms (Shows or OTT Movies)
+             ══════════════════════════════════════════ */}
+        {(() => {
+          const list =
+            tab === 'shows' ? (ottPlatforms?.seriesTop ?? []) : (ottPlatforms?.moviesTop ?? [])
+          const maxSecs =
+            list.length > 0
+              ? Math.max(...list.map((p) => (tab === 'shows' ? p.showSeconds : p.movieSeconds)), 1)
+              : 1
+          const topItem = list[0]
+          return (
+            <StatBlock
+              title={tab === 'shows' ? 'Top streaming platforms' : 'Top OTT platforms'}
+              empty={list.length === 0}
+              emptyMessage={
+                tab === 'shows'
+                  ? 'Watch episodes from shows in your library to see top networks'
+                  : 'Mark watched movies as OTT (or pick a platform) to see top OTTs'
+              }
+            >
+              {topItem && (
+                <View style={{ gap: 10 }}>
+                  <View>
+                    <Text
+                      style={{
+                        fontFamily: 'Inter',
+                        fontSize: 22,
+                        fontWeight: '700',
+                        color: colors.primary,
+                      }}
+                    >
+                      {topItem.platform}
+                    </Text>
+                    <Text
+                      style={{
+                        fontFamily: 'Inter',
+                        fontSize: 11,
+                        fontWeight: '500',
+                        color: colors.secondary,
+                        textTransform: 'uppercase',
+                        letterSpacing: 0.4,
+                        marginTop: 2,
+                      }}
+                    >
+                      #1 {tab === 'shows' ? 'series' : 'OTT movie'} platform ·{' '}
+                      {Math.round(
+                        (tab === 'shows' ? topItem.showSeconds : topItem.movieSeconds) / 3600
+                      )}
+                      h
+                    </Text>
+                  </View>
+
+                  <View style={{ gap: 8 }}>
+                    {list.map((p) => {
+                      const secs = tab === 'shows' ? p.showSeconds : p.movieSeconds
+                      const hrs = Math.round(secs / 3600)
+                      const count = tab === 'shows' ? p.showCount : p.movieCount
+                      const pct = Math.max(8, Math.round((secs / maxSecs) * 100))
+                      return (
+                        <View key={p.platform} style={{ gap: 4 }}>
+                          <View
+                            style={{
+                              flexDirection: 'row',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontFamily: 'Inter',
+                                fontSize: 13,
+                                fontWeight: '600',
+                                color: colors.onSurface,
+                              }}
+                            >
+                              {p.platform}
+                            </Text>
+                            <Text
+                              style={{
+                                fontFamily: 'Inter',
+                                fontSize: 12,
+                                color: colors.onSurfaceVariant,
+                              }}
+                            >
+                              {hrs}h · {count} {tab === 'shows' ? (count === 1 ? 'show' : 'shows') : (count === 1 ? 'film' : 'films')}
+                            </Text>
+                          </View>
+                          <View
+                            style={{
+                              height: 6,
+                              borderRadius: 999,
+                              backgroundColor: colors.surfaceContainerHighest,
+                              overflow: 'hidden',
+                            }}
+                          >
+                            <View
+                              style={{
+                                width: `${pct}%`,
+                                height: '100%',
+                                borderRadius: 999,
+                                backgroundColor: colors.primary,
+                              }}
+                            />
+                          </View>
+                        </View>
+                      )
+                    })}
+                  </View>
+                </View>
+              )}
+            </StatBlock>
+          )
+        })()}
 
         {/* ══════════════════════════════════════════
             6. Remaining

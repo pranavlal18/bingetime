@@ -391,24 +391,36 @@ export async function addShowToLibrary(item: DiscoverResult, userId: string): Pr
   }
 
   // 3. Upsert show record (tvdb_id is unique NOT NULL)
-  if (__DEV__) console.log('🔍 [addShowToLibrary] Upserting show:', { tmdbId: item.tmdbId, tvdbId: external.tvdb_id, title: item.title, totalEps: details?.number_of_episodes, averageRuntime })
-  const { data: show, error: showError } = await supabase
+  const primaryNetwork = tmdb.normalizePlatformName(details?.networks?.[0]?.name)
+  if (__DEV__) console.log('🔍 [addShowToLibrary] Upserting show:', { tmdbId: item.tmdbId, tvdbId: external.tvdb_id, title: item.title, totalEps: details?.number_of_episodes, averageRuntime, primaryNetwork })
+  const baseShowPayload = {
+    tmdb_id: item.tmdbId,
+    tvdb_id: external.tvdb_id ?? item.tmdbId, // fallback to tmdb_id if no tvdb_id
+    name: item.title,
+    poster_path: item.poster_path,
+    last_air_date: item.year ? `${item.year}-01-01` : null,
+    total_episodes: details?.number_of_episodes ?? null,
+    average_runtime: averageRuntime,
+    status: details?.status ?? null, // Save TMDb status for Upcoming filtering
+  }
+  const upsertPayload: Record<string, unknown> = primaryNetwork
+    ? { ...baseShowPayload, primary_network: primaryNetwork }
+    : baseShowPayload
+  let { data: show, error: showError } = await supabase
     .from('shows')
-    .upsert(
-      {
-        tmdb_id: item.tmdbId,
-        tvdb_id: external.tvdb_id ?? item.tmdbId, // fallback to tmdb_id if no tvdb_id
-        name: item.title,
-        poster_path: item.poster_path,
-        last_air_date: item.year ? `${item.year}-01-01` : null,
-        total_episodes: details?.number_of_episodes ?? null,
-        average_runtime: averageRuntime,
-        status: details?.status ?? null,  // Save TMDb status for Upcoming filtering
-      },
-      { onConflict: 'tvdb_id' }
-    )
+    .upsert(upsertPayload as any, { onConflict: 'tvdb_id' })
     .select('id')
     .single()
+
+  if (showError && (showError.code === '42703' || showError.message.includes('primary_network'))) {
+    const retry = await supabase
+      .from('shows')
+      .upsert(baseShowPayload, { onConflict: 'tvdb_id' })
+      .select('id')
+      .single()
+    show = retry.data
+    showError = retry.error
+  }
 
   if (showError) {
     if (__DEV__) console.error('🔍 [addShowToLibrary] Show upsert failed:', showError)

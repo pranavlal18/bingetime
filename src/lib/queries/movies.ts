@@ -5,7 +5,7 @@ import { hapticLight, hapticSuccess } from '@/utils/haptics'
 import { supabase } from '@/lib/supabase'
 import { getImageUrl, getMovieDetails, searchMovie } from '@/lib/tmdb'
 import { useAuth } from '@/contexts/AuthContext'
-import type { Movie, UserMovie } from '@/types'
+import type { Movie, UserMovie, WatchMedium } from '@/types'
 import { movieKeys, wrappedKeys } from './keys'
 import Toast from 'react-native-toast-message'
 
@@ -15,6 +15,8 @@ export interface MovieWithUserData extends Movie {
   user_movies: UserMovie | null
   watched: boolean
   watched_at: string | null
+  watch_medium: WatchMedium | null
+  ott_platform: string | null
   is_watchlist: boolean
   is_favorited: boolean
 }
@@ -40,6 +42,8 @@ function mapRow(row: any): MovieWithUserData {
     user_movies: um,
     watched: um.watched ?? false,
     watched_at: um.watched_at ?? null,
+    watch_medium: (um.watch_medium as WatchMedium | null) ?? null,
+    ott_platform: um.ott_platform ?? null,
     is_watchlist: um.is_watchlist ?? false,
     is_favorited: um.is_favorited ?? false,
   }
@@ -205,7 +209,7 @@ export function useToggleMovieWatched() {
           user_id: user.id,
           watched: newWatched,
           watched_at: newWatched ? new Date().toISOString() : null,
-          ...(newWatched ? { is_watchlist: true } : {}),
+          ...(newWatched ? { is_watchlist: true } : { watch_medium: null, ott_platform: null }),
         },
         { onConflict: 'movie_id,user_id' }
       )
@@ -222,7 +226,7 @@ export function useToggleMovieWatched() {
       // Snapshot previous data for rollback
       const previousList = queryClient.getQueryData<MovieWithUserData[]>(movieKeys.list(user.id))
 
-      // Optimistically toggle the movie
+      // Optimistically toggle the movie in list + detail caches
       if (previousList) {
         queryClient.setQueryData<MovieWithUserData[]>(
           movieKeys.list(user.id),
@@ -232,19 +236,43 @@ export function useToggleMovieWatched() {
                   ...m,
                   watched: !m.watched,
                   watched_at: m.watched ? null : new Date().toISOString(),
+                  watch_medium: m.watched ? null : m.watch_medium,
+                  ott_platform: m.watched ? null : m.ott_platform,
                 }
               : m
           )
         )
       }
 
-      return { previousList }
+      const detailQueries = queryClient.getQueriesData<MovieWithUserData | null>({
+        queryKey: ['movies', 'detail'],
+      })
+      const previousDetails: Array<[readonly unknown[], MovieWithUserData | null | undefined]> = []
+      for (const [key, cached] of detailQueries) {
+        if (cached && cached.id === movieId) {
+          previousDetails.push([key, cached])
+          queryClient.setQueryData<MovieWithUserData>(key, {
+            ...cached,
+            watched: !cached.watched,
+            watched_at: cached.watched ? null : new Date().toISOString(),
+            watch_medium: cached.watched ? null : cached.watch_medium,
+            ott_platform: cached.watched ? null : cached.ott_platform,
+          })
+        }
+      }
+
+      return { previousList, previousDetails }
     },
 
     onError: (_err, movieId, context) => {
       // Rollback optimistic update
       if (context?.previousList) {
         queryClient.setQueryData(movieKeys.list(user?.id ?? ''), context.previousList)
+      }
+      if (context?.previousDetails) {
+        for (const [key, prev] of context.previousDetails) {
+          queryClient.setQueryData(key, prev)
+        }
       }
       Toast.show({
         type: 'error',
@@ -257,6 +285,98 @@ export function useToggleMovieWatched() {
       queryClient.invalidateQueries({ queryKey: movieKeys.all })
       queryClient.invalidateQueries({ queryKey: ['profile'] })
       // Refresh stats (weekly chart, watch time, catch-up rate, etc.)
+      queryClient.invalidateQueries({ queryKey: ['stats'] })
+      queryClient.invalidateQueries({ queryKey: wrappedKeys.all })
+    },
+  })
+}
+
+// ── Set watch venue (Theater / OTT / Home, or null for default not-theater) ──
+
+export function useSetMovieWatchMedium() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async ({
+      movieId,
+      watchMedium,
+      ottPlatform,
+    }: {
+      movieId: string
+      watchMedium: WatchMedium | null
+      ottPlatform?: string | null
+    }) => {
+      if (!user) throw new Error('Not authenticated')
+      const resolvedOtt =
+        watchMedium === 'ott' ? (ottPlatform === undefined ? undefined : ottPlatform) : null
+      const updatePayload: Record<string, unknown> = { watch_medium: watchMedium }
+      if (resolvedOtt !== undefined) {
+        updatePayload.ott_platform = resolvedOtt
+      }
+
+      const { error } = await supabase
+        .from('user_movies')
+        .update(updatePayload)
+        .eq('movie_id', movieId)
+        .eq('user_id', user.id)
+      if (error) throw new Error(error.message)
+    },
+    onMutate: async ({ movieId, watchMedium, ottPlatform }) => {
+      hapticLight()
+      if (!user) return
+      await queryClient.cancelQueries({ queryKey: movieKeys.all })
+
+      const applyPatch = (m: MovieWithUserData): MovieWithUserData => ({
+        ...m,
+        watch_medium: watchMedium,
+        ott_platform:
+          watchMedium === 'ott'
+            ? ottPlatform !== undefined
+              ? ottPlatform
+              : m.ott_platform
+            : null,
+      })
+
+      const previousList = queryClient.getQueryData<MovieWithUserData[]>(movieKeys.list(user.id))
+      if (previousList) {
+        queryClient.setQueryData<MovieWithUserData[]>(
+          movieKeys.list(user.id),
+          previousList.map((m) => (m.id === movieId ? applyPatch(m) : m))
+        )
+      }
+
+      const detailQueries = queryClient.getQueriesData<MovieWithUserData | null>({
+        queryKey: ['movies', 'detail'],
+      })
+      const previousDetails: Array<[readonly unknown[], MovieWithUserData | null | undefined]> = []
+      for (const [key, cached] of detailQueries) {
+        if (cached && cached.id === movieId) {
+          previousDetails.push([key, cached])
+          queryClient.setQueryData<MovieWithUserData>(key, applyPatch(cached))
+        }
+      }
+
+      return { previousList, previousDetails }
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previousList && user) {
+        queryClient.setQueryData(movieKeys.list(user.id), context.previousList)
+      }
+      if (context?.previousDetails) {
+        for (const [key, prev] of context.previousDetails) {
+          queryClient.setQueryData(key, prev)
+        }
+      }
+      Toast.show({
+        type: 'error',
+        text1: 'Could not update watch venue',
+        text2: 'Please check your connection.',
+      })
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: movieKeys.all })
+      queryClient.invalidateQueries({ queryKey: ['profile'] })
       queryClient.invalidateQueries({ queryKey: ['stats'] })
       queryClient.invalidateQueries({ queryKey: wrappedKeys.all })
     },

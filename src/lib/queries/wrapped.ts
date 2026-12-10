@@ -2,7 +2,13 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
-import { getMovieDetails, getShowBasicDetails } from '@/lib/tmdb'
+import {
+  getMovieDetails,
+  getMovieWatchProvidersForTitle,
+  getShowBasicDetails,
+  normalizePlatformName,
+  pickFlatrateProviderName,
+} from '@/lib/tmdb'
 import { useAuth } from '@/contexts/AuthContext'
 import { wrappedKeys } from './keys'
 
@@ -48,11 +54,37 @@ export interface WrappedTopMovie {
   watched_at: string
 }
 
+export interface WrappedTheaterMovie {
+  movie_id: string
+  title: string
+  poster_path: string | null
+  runtime_seconds: number
+  watched_at: string
+  is_favorited: boolean
+}
+
 export interface WrappedMovies {
   film_count: number
   avg_runtime_seconds: number
   active_days: number
+  theater_count?: number
+  theater_seconds?: number
+  ott_count?: number
+  home_count?: number
+  not_theater_count?: number
+  theater_pct?: number
+  theater_movies?: WrappedTheaterMovie[]
+  theater_favorites?: WrappedTheaterMovie[]
   longest_film: WrappedLongestFilm | null
+}
+
+export interface WrappedPlatform {
+  platform: string
+  seconds: number
+  show_seconds: number
+  movie_seconds: number
+  show_count: number
+  movie_count: number
 }
 
 export interface WrappedTopShow {
@@ -100,6 +132,7 @@ export interface WrappedStats {
   top_shows: WrappedTopShow[]
   top_movies?: WrappedTopMovie[]
   genres: WrappedGenre[]
+  platforms?: WrappedPlatform[]
   persona_signals: WrappedPersonaSignals
 }
 
@@ -294,6 +327,129 @@ async function enrichGenresFromTmdb(
   }
 }
 
+// ── Client-side fallback enrichment for OTT platforms (when DB lacks primary_network) ──
+
+async function enrichPlatformsFromTmdb(
+  userId: string,
+  startIso: string,
+  endIso: string,
+): Promise<WrappedPlatform[]> {
+  const [{ data: libShows, error: libShowsErr }, epRows, movRes] = await Promise.all([
+    supabase
+      .from('user_shows')
+      .select('show_id')
+      .eq('user_id', userId)
+      .eq('is_watchlist', true),
+    fetchAllWatchedEpisodesInYear(userId, startIso, endIso),
+    supabase
+      .from('user_movies')
+      .select('movie_id, watch_medium, ott_platform, movies!inner(id, tmdb_id, runtime)')
+      .eq('user_id', userId)
+      .eq('watched', true)
+      .eq('is_watchlist', true)
+      .not('movies.tmdb_id', 'is', null)
+      .gte('watched_at', startIso)
+      .lt('watched_at', endIso),
+  ])
+
+  const libraryShowIds = new Set((libShows ?? []).map((r: any) => String(r.show_id)))
+
+  type ShowBucket = { id: string; tmdbId: number | null; secs: number; platform: string | null }
+  const showBuckets = new Map<string, ShowBucket>()
+  for (const row of epRows) {
+    if (!libShowsErr && !libraryShowIds.has(String(row.show_id))) continue
+    const s = Array.isArray(row.shows) ? row.shows[0] : row.shows
+    if (!s?.id) continue
+    const secs = Number(s.average_runtime ?? 2520)
+    const cur = showBuckets.get(String(s.id))
+    if (cur) cur.secs += secs
+    else {
+      showBuckets.set(String(s.id), {
+        id: String(s.id),
+        tmdbId: s.tmdb_id ?? null,
+        secs,
+        platform: normalizePlatformName(s.primary_network),
+      })
+    }
+  }
+
+  const topShows = Array.from(showBuckets.values())
+    .sort((a, b) => b.secs - a.secs)
+    .slice(0, 15)
+
+  await Promise.allSettled(
+    topShows
+      .filter((s) => !s.platform && s.tmdbId)
+      .map(async (entry) => {
+        const details = await getShowBasicDetails(entry.tmdbId!)
+        const net = normalizePlatformName(details?.networks?.[0]?.name)
+        if (net) {
+          entry.platform = net
+          supabase
+            .from('shows')
+            .update({ primary_network: net })
+            .eq('id', entry.id)
+            .not('tmdb_id', 'is', null)
+            .then(() => undefined, () => undefined)
+        }
+      })
+  )
+
+  const ottMovies: Array<{ id: string; tmdbId: number | null; secs: number; platform: string | null }> = []
+  if (!movRes.error && movRes.data) {
+    for (const row of movRes.data as any[]) {
+      if (row.watch_medium !== 'ott' && !row.ott_platform) continue
+      const m = Array.isArray(row.movies) ? row.movies[0] : row.movies
+      if (!m?.id) continue
+      ottMovies.push({
+        id: String(m.id),
+        tmdbId: m.tmdb_id ?? null,
+        secs: Number(m.runtime ?? 7200),
+        platform: normalizePlatformName(row.ott_platform),
+      })
+    }
+  }
+
+  await Promise.allSettled(
+    ottMovies
+      .filter((m) => !m.platform && m.tmdbId)
+      .slice(0, 12)
+      .map(async (entry) => {
+        const wp = await getMovieWatchProvidersForTitle(entry.tmdbId!)
+        const name = pickFlatrateProviderName(wp)
+        if (name) entry.platform = name
+      })
+  )
+
+  const agg = new Map<string, WrappedPlatform>()
+  const ensure = (platform: string) => {
+    let row = agg.get(platform)
+    if (!row) {
+      row = { platform, seconds: 0, show_seconds: 0, movie_seconds: 0, show_count: 0, movie_count: 0 }
+      agg.set(platform, row)
+    }
+    return row
+  }
+
+  for (const s of topShows) {
+    if (!s.platform) continue
+    const p = ensure(s.platform)
+    p.show_seconds += s.secs
+    p.seconds += s.secs
+    p.show_count += 1
+  }
+
+  for (const m of ottMovies) {
+    if (!m.platform) continue
+    const p = ensure(m.platform)
+    p.movie_seconds += m.secs
+    p.seconds += m.secs
+    p.movie_count += 1
+  }
+
+  return Array.from(agg.values()).sort((a, b) => b.seconds - a.seconds).slice(0, 6)
+}
+
 // ── Query ──
 
 async function fetchWrappedStats(userId: string, year: number): Promise<WrappedStats> {
@@ -313,17 +469,20 @@ async function fetchWrappedStats(userId: string, year: number): Promise<WrappedS
   const needMovies = stats.totals.movie_count > 0 && (!stats.top_movies || stats.top_movies.length === 0)
   // Recompute weighted genres if missing, low coverage, or double-counted (>100% sum from older RPC)
   const needGenres = stats.genres.length === 0 || stats.totals.genre_coverage_pct < 30 || pctSum > 100.5
+  const needPlatforms = !stats.platforms || stats.platforms.length === 0
 
-  const [topMovies, enrichedGenres] = await Promise.all([
+  const [topMovies, enrichedGenres, enrichedPlatforms] = await Promise.all([
     needMovies ? fetchTopMoviesForYear(userId, startIso, endIso).catch(() => []) : Promise.resolve(undefined),
     needGenres
       ? enrichGenresFromTmdb(userId, startIso, endIso, stats.totals.total_seconds).catch(() => null)
       : Promise.resolve(null),
+    needPlatforms ? enrichPlatformsFromTmdb(userId, startIso, endIso).catch(() => []) : Promise.resolve(undefined),
   ])
 
   return {
     ...stats,
     top_movies: topMovies ?? stats.top_movies,
+    platforms: enrichedPlatforms && enrichedPlatforms.length > 0 ? enrichedPlatforms : stats.platforms,
     genres: enrichedGenres && enrichedGenres.genres.length > 0 ? enrichedGenres.genres : stats.genres,
     totals: enrichedGenres
       ? { ...stats.totals, genre_coverage_pct: Math.max(stats.totals.genre_coverage_pct, enrichedGenres.coveragePct) }

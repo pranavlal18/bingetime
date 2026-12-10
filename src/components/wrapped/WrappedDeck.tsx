@@ -40,8 +40,11 @@ import {
   IntroSlide,
   MoviesSlide,
   PersonaSlide,
+  PlatformsSlide,
   SeriesSlide,
   SlideShell,
+  TheaterFavoritesSlide,
+  TheaterSlide,
   TimeSlide,
   TopSeriesSlide,
   YearOverYearSlide,
@@ -154,7 +157,7 @@ export default function WrappedDeck({ stats, prevStats, onClose }: WrappedDeckPr
     if (kind === 'finale') {
       hapticSuccess()
       timer = setTimeout(() => sound.playFinale(), 160)
-    } else if (kind === 'persona' || kind === 'topSeries') {
+    } else if (kind === 'persona' || kind === 'topSeries' || kind === 'theaterFavorites' || kind === 'platforms') {
       hapticMedium()
       timer = setTimeout(() => sound.playReveal(), 180)
     } else {
@@ -209,6 +212,10 @@ export default function WrappedDeck({ stats, prevStats, onClose }: WrappedDeckPr
           return <SeriesSlide stats={stats} active={active} />
         case 'movies':
           return <MoviesSlide stats={stats} active={active} />
+        case 'theater':
+          return <TheaterSlide stats={stats} active={active} />
+        case 'theaterFavorites':
+          return <TheaterFavoritesSlide stats={stats} active={active} />
         case 'topSeries':
           return (
             <TopSeriesSlide
@@ -220,6 +227,8 @@ export default function WrappedDeck({ stats, prevStats, onClose }: WrappedDeckPr
               }}
             />
           )
+        case 'platforms':
+          return <PlatformsSlide stats={stats} active={active} />
         case 'genres':
           return <GenresSlide stats={stats} active={active} />
         case 'persona':
