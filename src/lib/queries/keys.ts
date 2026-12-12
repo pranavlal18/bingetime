@@ -63,4 +63,12 @@ export const sharedListKeys = {
   list: (userId: string) => ['shared-lists', 'list', userId] as const,
   detail: (listId: string) => ['shared-lists', 'detail', listId] as const,
   messages: (listId: string) => ['shared-lists', 'messages', listId] as const,
+  unreadCounts: (userId: string) => ['shared-lists', 'unread', userId] as const,
+}
+
+export const chatKeys = {
+  all: ['chats'] as const,
+  threads: (userId: string) => ['chats', 'threads', userId] as const,
+  messages: (threadId: string) => ['chats', 'messages', threadId] as const,
+  clubProgress: (threadId: string) => ['chats', 'club-progress', threadId] as const,
 }

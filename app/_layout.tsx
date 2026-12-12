@@ -299,6 +299,14 @@ function InnerLayout() {
             options={{ animation: 'slide_from_right' }}
           />
           <Stack.Screen
+            name="chats/index"
+            options={{ animation: 'slide_from_right' }}
+          />
+          <Stack.Screen
+            name="chats/[id]"
+            options={{ animation: 'slide_from_right' }}
+          />
+          <Stack.Screen
             name="watch-night/index"
             options={{ animation: 'slide_from_right' }}
           />

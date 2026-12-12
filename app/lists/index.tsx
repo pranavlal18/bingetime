@@ -16,7 +16,11 @@ import { Ionicons } from '@expo/vector-icons'
 import Toast from 'react-native-toast-message'
 import { useTheme } from '@/contexts/ThemeContext'
 import { useFriendships } from '@/lib/queries/friends'
-import { useCreateSharedList, useSharedLists } from '@/lib/queries/sharedLists'
+import {
+  useCreateSharedList,
+  useSharedLists,
+  useSharedListUnreadCounts,
+} from '@/lib/queries/sharedLists'
 import { OverlaySheet } from '@/components/ui/OverlaySheet'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
 
@@ -25,15 +29,16 @@ export default function SharedListsScreen() {
   const insets = useSafeAreaInsets()
 
   const { data: lists, isLoading, refetch } = useSharedLists()
+  const { data: unreadCounts = {}, refetch: refetchUnreads } = useSharedListUnreadCounts()
   const { data: friendships, refetch: refetchFriends } = useFriendships()
   const createList = useCreateSharedList()
   const [refreshing, setRefreshing] = useState(false)
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true)
-    await Promise.allSettled([refetch(), refetchFriends()])
+    await Promise.allSettled([refetch(), refetchUnreads(), refetchFriends()])
     setRefreshing(false)
-  }, [refetch, refetchFriends])
+  }, [refetch, refetchUnreads, refetchFriends])
 
   const [showCreate, setShowCreate] = useState(false)
   const [name, setName] = useState('')
@@ -125,39 +130,47 @@ export default function SharedListsScreen() {
             </Pressable>
           </View>
         ) : (
-          (lists ?? []).map((list) => (
-            <Pressable
-              key={list.id}
-              onPress={() => {
-                hapticLight()
-                router.push(`/lists/${list.id}` as any)
-              }}
-              style={[
-                styles.card,
-                {
-                  backgroundColor: colors.surfaceContainer,
-                  borderColor: 'rgba(255,255,255,0.06)',
-                },
-              ]}
-            >
-              <View style={[styles.iconBox, { backgroundColor: colors.surfaceContainerHighest }]}>
-                <Ionicons name="people-outline" size={20} color={colors.primary} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.cardTitle, { color: colors.onSurface }]}>{list.name}</Text>
-                {list.description ? (
-                  <Text style={[styles.cardDesc, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
-                    {list.description}
+          (lists ?? []).map((list) => {
+            const unread = unreadCounts[list.id] ?? 0
+            return (
+              <Pressable
+                key={list.id}
+                onPress={() => {
+                  hapticLight()
+                  router.push(`/lists/${list.id}` as any)
+                }}
+                style={[
+                  styles.card,
+                  {
+                    backgroundColor: colors.surfaceContainer,
+                    borderColor: unread > 0 ? colors.primary : 'rgba(255,255,255,0.06)',
+                  },
+                ]}
+              >
+                <View style={[styles.iconBox, { backgroundColor: colors.surfaceContainerHighest }]}>
+                  <Ionicons name="people-outline" size={20} color={colors.primary} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.cardTitle, { color: colors.onSurface }]}>{list.name}</Text>
+                  {list.description ? (
+                    <Text style={[styles.cardDesc, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
+                      {list.description}
+                    </Text>
+                  ) : null}
+                  <Text style={[styles.cardMeta, { color: colors.outline }]}>
+                    {list.member_count} member{list.member_count !== 1 ? 's' : ''} · {list.item_count} title
+                    {list.item_count !== 1 ? 's' : ''}
                   </Text>
-                ) : null}
-                <Text style={[styles.cardMeta, { color: colors.outline }]}>
-                  {list.member_count} member{list.member_count !== 1 ? 's' : ''} · {list.item_count} title
-                  {list.item_count !== 1 ? 's' : ''}
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.outlineVariant} />
-            </Pressable>
-          ))
+                </View>
+                {unread > 0 && (
+                  <View style={[styles.unreadPill, { backgroundColor: colors.primary }]}>
+                    <Text style={[styles.unreadText, { color: colors.onPrimary }]}>{unread}</Text>
+                  </View>
+                )}
+                <Ionicons name="chevron-forward" size={18} color={colors.outlineVariant} />
+              </Pressable>
+            )
+          })
         )}
       </ScrollView>
 
@@ -302,6 +315,15 @@ const styles = StyleSheet.create({
   cardTitle: { fontFamily: 'Inter', fontSize: 16, fontWeight: '700' },
   cardDesc: { fontFamily: 'Inter', fontSize: 13, marginTop: 2 },
   cardMeta: { fontFamily: 'Inter', fontSize: 12, marginTop: 4 },
+  unreadPill: {
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unreadText: { fontFamily: 'Inter', fontSize: 11, fontWeight: '700' },
   sheetScrollContent: {
     gap: 12,
     paddingBottom: 4,

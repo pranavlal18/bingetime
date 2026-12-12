@@ -389,13 +389,85 @@ export interface SharedListItem {
   added_by_profile?: UserProfile | null
 }
 
+export type ChatAttachmentMediaType = 'show' | 'movie' | 'episode'
+
+export interface ChatMediaAttachment {
+  media_type: ChatAttachmentMediaType
+  tmdb_id: number
+  season_number?: number | null
+  episode_number?: number | null
+  media_title: string | null
+  media_poster_path: string | null
+}
+
+export interface ChatMessageView {
+  id: string
+  container_id: string
+  sender_id: string
+  sender_username: string | null
+  sender_display_name: string | null
+  body: string
+  reply_to_id: string | null
+  reply_sender_username?: string | null
+  reply_body?: string | null
+  reply_spoiler_locked?: boolean
+  is_spoiler: boolean
+  spoiler_season?: number | null
+  spoiler_episode?: number | null
+  spoiler_locked?: boolean
+  media_type: ChatAttachmentMediaType | null
+  tmdb_id: number | null
+  season_number: number | null
+  episode_number: number | null
+  media_title: string | null
+  media_poster_path: string | null
+  reactions: Record<string, string[]>
+  edited_at: string | null
+  created_at: string
+}
+
 export interface SharedListMessage {
   id: string
   list_id: string
   sender_id: string
   body: string
+  reply_to_id?: string | null
+  is_spoiler?: boolean
+  media_type?: ChatAttachmentMediaType | null
+  tmdb_id?: number | null
+  season_number?: number | null
+  episode_number?: number | null
+  media_title?: string | null
+  media_poster_path?: string | null
+  reactions?: Record<string, string[]>
+  edited_at?: string | null
   created_at: string
   sender_profile?: UserProfile | null
+}
+
+export interface ChatThreadSummary {
+  id: string
+  kind: 'dm' | 'club'
+  title: string | null
+  tmdb_id: number | null
+  poster_path: string | null
+  created_by: string | null
+  last_message_at: string | null
+  last_message_preview: string | null
+  muted: boolean
+  member_count: number
+  unread_count: number
+  partner: UserProfile | null
+}
+
+export interface ClubMemberProgress {
+  user_id: string
+  username: string
+  display_name: string | null
+  role: 'owner' | 'member'
+  episodes_seen: number
+  max_season: number | null
+  max_episode: number | null
 }
 
 export interface FriendRecommendation {

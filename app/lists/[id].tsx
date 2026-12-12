@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   View,
   Text,
-  TextInput,
   ScrollView,
   Pressable,
   RefreshControl,
@@ -17,31 +16,30 @@ import { Ionicons } from '@expo/vector-icons'
 import Toast from 'react-native-toast-message'
 import { useTheme } from '@/contexts/ThemeContext'
 import { OverlaySheet } from '@/components/ui/OverlaySheet'
+import { MessageBubble, flattenMessagePages } from '@/components/chat/MessageBubble'
+import { ChatComposer } from '@/components/chat/ChatComposer'
+import { MessageActionSheet } from '@/components/chat/MessageActionSheet'
 import { useAuth } from '@/contexts/AuthContext'
 import { getImageUrl } from '@/lib/tmdb'
-import { useFriendships } from '@/lib/queries/friends'
+import { useFriendships, useMyProfile } from '@/lib/queries/friends'
 import {
   useAddSharedListMember,
   useDeleteSharedList,
   useDeleteSharedListMessage,
+  useEditSharedListMessage,
+  useMarkSharedListRead,
   useRemoveSharedListItem,
   useSendSharedListMessage,
   useSharedListDetail,
   useSharedListMessages,
+  useToggleSharedListMessageReaction,
   useToggleSharedListVote,
 } from '@/lib/queries/sharedLists'
 import { useKeyboardOverlap } from '@/hooks/useKeyboardOverlap'
+import { useTypingIndicator } from '@/hooks/useTypingIndicator'
+import { setActiveConversationId } from '@/hooks/useFriendRealtimeAlerts'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
-
-function formatMessageTime(iso: string): string {
-  const date = new Date(iso)
-  const diffMin = Math.floor((Date.now() - date.getTime()) / 60000)
-  if (diffMin < 1) return 'Just now'
-  if (diffMin < 60) return `${diffMin}m ago`
-  const diffHr = Math.floor(diffMin / 60)
-  if (diffHr < 24) return `${diffHr}h ago`
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-}
+import type { ChatMediaAttachment, ChatMessageView } from '@/types'
 
 export default function SharedListDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -49,12 +47,16 @@ export default function SharedListDetailScreen() {
   const { user } = useAuth()
   const insets = useSafeAreaInsets()
 
+  const { data: myProfile } = useMyProfile()
   const { data, isLoading, refetch: refetchDetail } = useSharedListDetail(id ?? '')
   const {
-    data: messages = [],
+    data: msgPages,
     isLoading: messagesLoading,
     isError: messagesError,
     error: messagesErrorObj,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
     refetch: refetchMessages,
   } = useSharedListMessages(id ?? '')
   const [refreshing, setRefreshing] = useState(false)
@@ -70,12 +72,40 @@ export default function SharedListDetailScreen() {
   const removeItem = useRemoveSharedListItem()
   const deleteList = useDeleteSharedList()
   const sendMessage = useSendSharedListMessage()
+  const editMessage = useEditSharedListMessage()
+  const toggleReaction = useToggleSharedListMessageReaction()
+  const markRead = useMarkSharedListRead()
   const deleteMessage = useDeleteSharedListMessage()
 
   const [showInvite, setShowInvite] = useState(false)
-  const [draft, setDraft] = useState('')
+  const [replyingTo, setReplyingTo] = useState<ChatMessageView | null>(null)
+  const [editingMsg, setEditingMsg] = useState<ChatMessageView | null>(null)
+  const [actionTarget, setActionTarget] = useState<ChatMessageView | null>(null)
   const { keyboardOpen, overlap, onLayout } = useKeyboardOverlap(true)
+  const { typingLabel, notifyTyping } = useTypingIndicator(
+    id ? `list:${id}` : null,
+    user?.id ?? null,
+    myProfile?.username ?? null
+  )
   const scrollRef = useRef<ScrollView>(null)
+
+  const messages = useMemo(() => flattenMessagePages(msgPages?.pages), [msgPages?.pages])
+  const messageMap = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages])
+
+  useEffect(() => {
+    if (!id) return
+    setActiveConversationId(id)
+    markRead.mutate(id)
+    return () => setActiveConversationId(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id])
+
+  useEffect(() => {
+    if (id && messages.length > 0) {
+      markRead.mutate(id)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, messages.length])
 
   useEffect(() => {
     if (keyboardOpen) {
@@ -84,14 +114,23 @@ export default function SharedListDetailScreen() {
     }
   }, [keyboardOpen])
 
-  const handleSendMessage = async () => {
+  const handleSendMessage = async (payload: {
+    body: string
+    replyToId: string | null
+    isSpoiler: boolean
+    attachment: ChatMediaAttachment | null
+  }) => {
     if (!id) return
-    const clean = draft.trim()
-    if (!clean || sendMessage.isPending) return
     try {
-      await sendMessage.mutateAsync({ listId: id, body: clean })
+      await sendMessage.mutateAsync({
+        listId: id,
+        body: payload.body,
+        replyToId: payload.replyToId,
+        isSpoiler: payload.isSpoiler,
+        attachment: payload.attachment,
+      })
       hapticSuccess()
-      setDraft('')
+      setReplyingTo(null)
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80)
     } catch (err) {
       Toast.show({
@@ -102,7 +141,22 @@ export default function SharedListDetailScreen() {
     }
   }
 
-  const handleDeleteMessage = (messageId: string) => {
+  const handleSaveEdit = async (messageId: string, newBody: string) => {
+    if (!id) return
+    try {
+      await editMessage.mutateAsync({ listId: id, messageId, body: newBody })
+      hapticSuccess()
+      setEditingMsg(null)
+    } catch (err) {
+      Toast.show({
+        type: 'error',
+        text1: 'Could not update message',
+        text2: err instanceof Error ? err.message : 'Try again.',
+      })
+    }
+  }
+
+  const handleDeleteMessage = (msg: ChatMessageView) => {
     if (!id) return
     Alert.alert('Delete message', 'Remove this message from the discussion?', [
       { text: 'Cancel', style: 'cancel' },
@@ -111,7 +165,7 @@ export default function SharedListDetailScreen() {
         style: 'destructive',
         onPress: () => {
           hapticLight()
-          deleteMessage.mutate({ listId: id, messageId })
+          deleteMessage.mutate({ listId: id, messageId: msg.id })
         },
       },
     ])
@@ -408,58 +462,29 @@ export default function SharedListDetailScreen() {
               </View>
             ) : (
               <View style={styles.chatMessages}>
-                {messages.map((msg) => {
-                  const isMine = msg.sender_id === user?.id
-                  const canDelete = isMine || isOwner
-                  const senderLabel = isMine
-                    ? 'You'
-                    : msg.sender_profile?.username
-                      ? `@${msg.sender_profile.username}`
-                      : msg.sender_profile?.display_name || 'Friend'
-
-                  return (
-                    <View
-                      key={msg.id}
-                      style={[
-                        styles.msgBubble,
-                        isMine ? styles.msgBubbleMine : styles.msgBubbleOther,
-                        {
-                          backgroundColor: isMine
-                            ? colors.surfaceContainerHighest
-                            : colors.surfaceContainer,
-                          borderColor: isMine ? colors.primary : 'rgba(255,255,255,0.06)',
-                        },
-                      ]}
-                    >
-                      <View style={styles.msgTopRow}>
-                        <Text
-                          style={[
-                            styles.msgAuthor,
-                            { color: isMine ? colors.primary : colors.onSurfaceVariant },
-                          ]}
-                        >
-                          {senderLabel}
-                        </Text>
-                        <View style={styles.msgMetaRight}>
-                          <Text style={[styles.msgTime, { color: colors.outline }]}>
-                            {formatMessageTime(msg.created_at)}
-                          </Text>
-                          {canDelete && (
-                            <Pressable
-                              onPress={() => handleDeleteMessage(msg.id)}
-                              hitSlop={8}
-                            >
-                              <Ionicons name="trash-outline" size={13} color={colors.outline} />
-                            </Pressable>
-                          )}
-                        </View>
-                      </View>
-                      <Text style={[styles.msgBody, { color: colors.onSurface }]}>
-                        {msg.body}
-                      </Text>
-                    </View>
-                  )
-                })}
+                {hasNextPage && (
+                  <Pressable
+                    onPress={() => fetchNextPage()}
+                    disabled={isFetchingNextPage}
+                    style={[styles.loadOlderBtn, { backgroundColor: colors.surfaceContainer }]}
+                  >
+                    <Text style={[styles.loadOlderText, { color: colors.primary }]}>
+                      {isFetchingNextPage ? 'Loading...' : 'Load older messages'}
+                    </Text>
+                  </Pressable>
+                )}
+                {messages.map((msg) => (
+                  <MessageBubble
+                    key={msg.id}
+                    message={msg}
+                    currentUserId={user?.id ?? null}
+                    repliedMessage={msg.reply_to_id ? messageMap.get(msg.reply_to_id) : null}
+                    onLongPress={setActionTarget}
+                    onToggleReaction={(messageId, emoji) =>
+                      toggleReaction.mutate({ listId: id!, messageId, emoji })
+                    }
+                  />
+                ))}
               </View>
             )}
           </View>
@@ -468,59 +493,44 @@ export default function SharedListDetailScreen() {
 
       {/* Pinned Discussion Composer */}
       {!isLoading && !!list && (
-        <View
-          style={[
-            styles.composerBar,
-            {
-              backgroundColor: colors.surfaceContainer,
-              borderTopColor: 'rgba(255,255,255,0.08)',
-              paddingBottom: keyboardOpen ? 10 : Math.max(insets.bottom, 12),
-            },
-          ]}
-        >
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            placeholder='Comment on list (e.g. "9pm tonight?")'
-            placeholderTextColor={colors.outline}
-            maxLength={300}
-            multiline
-            onFocus={() =>
-              setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150)
-            }
-            style={[
-              styles.composerInput,
-              {
-                backgroundColor: colors.surfaceContainerHighest,
-                color: colors.onSurface,
-              },
-            ]}
-          />
-          <Pressable
-            onPress={handleSendMessage}
-            disabled={!draft.trim() || sendMessage.isPending}
-            accessibilityLabel="Send message"
-            style={[
-              styles.sendBtn,
-              {
-                backgroundColor: draft.trim()
-                  ? colors.primary
-                  : colors.surfaceContainerHighest,
-              },
-            ]}
-          >
-            {sendMessage.isPending ? (
-              <ActivityIndicator size="small" color={colors.onPrimary} />
-            ) : (
-              <Ionicons
-                name="send"
-                size={16}
-                color={draft.trim() ? colors.onPrimary : colors.onSurfaceVariant}
-              />
-            )}
-          </Pressable>
-        </View>
+        <ChatComposer
+          placeholder='Comment on list (e.g. "9pm tonight?")'
+          keyboardOpen={keyboardOpen}
+          isPending={sendMessage.isPending || editMessage.isPending}
+          typingLabel={typingLabel}
+          replyingTo={replyingTo}
+          editingMessage={editingMsg}
+          onCancelReplyOrEdit={() => {
+            setReplyingTo(null)
+            setEditingMsg(null)
+          }}
+          onTyping={notifyTyping}
+          onFocusInput={() =>
+            setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150)
+          }
+          onSend={handleSendMessage}
+          onSaveEdit={handleSaveEdit}
+        />
       )}
+
+      <MessageActionSheet
+        message={actionTarget}
+        currentUserId={user?.id ?? null}
+        canModerate={isOwner}
+        onClose={() => setActionTarget(null)}
+        onReact={(messageId, emoji) =>
+          toggleReaction.mutate({ listId: id!, messageId, emoji })
+        }
+        onReply={(m) => {
+          setEditingMsg(null)
+          setReplyingTo(m)
+        }}
+        onEdit={(m) => {
+          setReplyingTo(null)
+          setEditingMsg(m)
+        }}
+        onDelete={handleDeleteMessage}
+      />
 
       {/* Invite Friend Sheet */}
       <OverlaySheet visible={showInvite} onClose={() => setShowInvite(false)} maxHeight="75%">
@@ -676,72 +686,17 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   chatMessages: {
-    gap: 8,
-  },
-  msgBubble: {
-    maxWidth: '88%',
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    gap: 4,
-  },
-  msgBubbleMine: {
-    alignSelf: 'flex-end',
-    borderBottomRightRadius: 4,
-  },
-  msgBubbleOther: {
-    alignSelf: 'flex-start',
-    borderBottomLeftRadius: 4,
-  },
-  msgTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  msgAuthor: {
-    fontFamily: 'Inter',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  msgMetaRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  msgTime: {
-    fontFamily: 'Inter',
-    fontSize: 10,
-  },
-  msgBody: {
-    fontFamily: 'Inter',
-    fontSize: 14,
-    lineHeight: 19,
-  },
-  composerBar: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
     gap: 10,
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
   },
-  composerInput: {
-    flex: 1,
-    minHeight: 40,
-    maxHeight: 96,
-    borderRadius: 20,
+  loadOlderBtn: {
+    alignSelf: 'center',
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    fontFamily: 'Inter',
-    fontSize: 14,
+    paddingVertical: 7,
+    borderRadius: 999,
   },
-  sendBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
+  loadOlderText: {
+    fontFamily: 'Inter',
+    fontSize: 12,
+    fontWeight: '700',
   },
 })

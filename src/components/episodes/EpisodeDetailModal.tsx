@@ -1,6 +1,6 @@
 // ─── Episode Detail Modal — full detail bottom-sheet ───
 
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import { View, Text, Pressable, StyleSheet, Dimensions, ScrollView, Keyboard } from 'react-native'
 import { Image } from 'expo-image'
 import { Ionicons } from '@expo/vector-icons'
@@ -39,9 +39,11 @@ export default function EpisodeDetailModal({
   isAired,
 }: EpisodeDetailModalProps) {
   const { colors } = useTheme()
+  const sheetScrollRef = useRef<ScrollView>(null)
   const styles = useMemo(() => StyleSheet.create({
   sheetInner: {
     maxHeight: '100%',
+    flexShrink: 1,
   },
   indicator: {
     width: 36,
@@ -53,7 +55,7 @@ export default function EpisodeDetailModal({
     marginBottom: 4,
   },
   sheetScroll: {
-    maxHeight: '100%',
+    flexShrink: 1,
   },
   sheetContent: {
     paddingBottom: 16,
@@ -209,6 +211,7 @@ export default function EpisodeDetailModal({
         <View style={styles.indicator} />
 
         <ScrollView
+          ref={sheetScrollRef}
           style={styles.sheetScroll}
           contentContainerStyle={styles.sheetContent}
           showsVerticalScrollIndicator={false}
@@ -282,6 +285,9 @@ export default function EpisodeDetailModal({
               seasonNumber={seasonNumber}
               episodeNumber={episode.episodeNumber}
               callerWatched={episode.watched}
+              onFocusInput={() =>
+                setTimeout(() => sheetScrollRef.current?.scrollToEnd({ animated: true }), 160)
+              }
             />
           </View>
         </ScrollView>

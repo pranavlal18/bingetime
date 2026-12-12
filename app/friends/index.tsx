@@ -25,7 +25,8 @@ import {
   useSendFriendRequest,
   useUpdateMyProfile,
 } from '@/lib/queries/friends'
-import { useSharedLists } from '@/lib/queries/sharedLists'
+import { useSharedLists, useSharedListUnreadCounts } from '@/lib/queries/sharedLists'
+import { useChatThreads } from '@/lib/queries/chats'
 import { useKeyboardOverlap } from '@/hooks/useKeyboardOverlap'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
 
@@ -43,6 +44,8 @@ export default function FriendsScreen() {
   } = useFriendships()
   const { data: inbox, refetch: refetchInbox } = useRecommendationsInbox()
   const { data: sharedLists, refetch: refetchLists } = useSharedLists()
+  const { data: listUnreads = {}, refetch: refetchListUnreads } = useSharedListUnreadCounts()
+  const { data: chatThreads = [], refetch: refetchChats } = useChatThreads()
   const { overlap, onLayout } = useKeyboardOverlap(true)
   const [refreshing, setRefreshing] = useState(false)
 
@@ -53,9 +56,11 @@ export default function FriendsScreen() {
       refetchFriends(),
       refetchInbox(),
       refetchLists(),
+      refetchListUnreads(),
+      refetchChats(),
     ])
     setRefreshing(false)
-  }, [refetchProfile, refetchFriends, refetchInbox, refetchLists])
+  }, [refetchProfile, refetchFriends, refetchInbox, refetchLists, refetchListUnreads, refetchChats])
 
   const [searchQuery, setSearchQuery] = useState('')
   const [editingHandle, setEditingHandle] = useState(false)
@@ -77,6 +82,8 @@ export default function FriendsScreen() {
   const accepted = (friendships ?? []).filter((f) => f.direction === 'accepted')
   const existingPartnerIds = new Set((friendships ?? []).map((f) => f.friend.id))
   const unreadInboxCount = (inbox ?? []).filter((r) => !r.seen_at).length
+  const unreadChatCount = chatThreads.reduce((sum, t) => sum + (t.unread_count || 0), 0)
+  const unreadListChatCount = Object.values(listUnreads).reduce((a, b) => a + b, 0)
 
   const handleShareInvite = async () => {
     if (!myProfile?.username) return
@@ -188,8 +195,37 @@ export default function FriendsScreen() {
               )}
             </View>
             <Text style={[styles.quickTitle, { color: colors.onSurface }]}>Inbox</Text>
-            <Text style={[styles.quickSub, { color: colors.onSurfaceVariant }]}>
-              Recommendations
+            <Text style={[styles.quickSub, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
+              Picks
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => {
+              hapticLight()
+              router.push('/chats' as any)
+            }}
+            style={[
+              styles.quickCard,
+              {
+                backgroundColor: colors.surfaceContainer,
+                borderColor: 'rgba(255,255,255,0.06)',
+              },
+            ]}
+          >
+            <View style={styles.quickTop}>
+              <Ionicons name="chatbubbles-outline" size={20} color={colors.primary} />
+              {unreadChatCount > 0 && (
+                <View style={[styles.badge, { backgroundColor: colors.primary }]}>
+                  <Text style={[styles.badgeText, { color: colors.onPrimary }]}>
+                    {unreadChatCount}
+                  </Text>
+                </View>
+              )}
+            </View>
+            <Text style={[styles.quickTitle, { color: colors.onSurface }]}>Chats</Text>
+            <Text style={[styles.quickSub, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
+              DMs & Clubs
             </Text>
           </Pressable>
 
@@ -208,13 +244,21 @@ export default function FriendsScreen() {
           >
             <View style={styles.quickTop}>
               <Ionicons name="list-outline" size={20} color={colors.primary} />
-              <Text style={[styles.quickCount, { color: colors.primary }]}>
-                {sharedLists?.length ?? 0}
-              </Text>
+              {unreadListChatCount > 0 ? (
+                <View style={[styles.badge, { backgroundColor: colors.primary }]}>
+                  <Text style={[styles.badgeText, { color: colors.onPrimary }]}>
+                    {unreadListChatCount}
+                  </Text>
+                </View>
+              ) : (
+                <Text style={[styles.quickCount, { color: colors.primary }]}>
+                  {sharedLists?.length ?? 0}
+                </Text>
+              )}
             </View>
-            <Text style={[styles.quickTitle, { color: colors.onSurface }]}>Shared Lists</Text>
-            <Text style={[styles.quickSub, { color: colors.onSurfaceVariant }]}>
-              Collaborative queues
+            <Text style={[styles.quickTitle, { color: colors.onSurface }]}>Lists</Text>
+            <Text style={[styles.quickSub, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
+              Watchlists
             </Text>
           </Pressable>
         </View>

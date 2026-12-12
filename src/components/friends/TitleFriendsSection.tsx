@@ -7,6 +7,7 @@ import { useTitleFriendsActivity } from '@/lib/queries/friends'
 import { hapticLight } from '@/utils/haptics'
 import { RecommendModal } from './RecommendModal'
 import { AddToSharedListModal } from './AddToSharedListModal'
+import { StartShowClubModal } from './StartShowClubModal'
 
 interface TitleFriendsSectionProps {
   tmdbId: number | null
@@ -25,6 +26,7 @@ export const TitleFriendsSection = memo(function TitleFriendsSection({
   const { data: friends } = useTitleFriendsActivity(tmdbId, mediaType)
   const [showRecommend, setShowRecommend] = useState(false)
   const [showAddList, setShowAddList] = useState(false)
+  const [showClubModal, setShowClubModal] = useState(false)
 
   if (!tmdbId) return null
 
@@ -65,6 +67,25 @@ export const TitleFriendsSection = memo(function TitleFriendsSection({
           <Ionicons name="list-outline" size={16} color={colors.primary} />
           <Text style={[styles.actionText, { color: colors.onSurface }]}>Shared List</Text>
         </Pressable>
+
+        {mediaType === 'show' && (
+          <Pressable
+            onPress={() => {
+              hapticLight()
+              setShowClubModal(true)
+            }}
+            style={[
+              styles.actionPill,
+              {
+                backgroundColor: colors.surfaceContainer,
+                borderColor: 'rgba(255,255,255,0.08)',
+              },
+            ]}
+          >
+            <Ionicons name="chatbubbles-outline" size={16} color={colors.primary} />
+            <Text style={[styles.actionText, { color: colors.onSurface }]}>Show Club</Text>
+          </Pressable>
+        )}
       </View>
 
       {/* Friends watching / Watch Buddy progress */}
@@ -129,6 +150,16 @@ export const TitleFriendsSection = memo(function TitleFriendsSection({
         title={title}
         posterPath={posterPath}
       />
+
+      {mediaType === 'show' && (
+        <StartShowClubModal
+          visible={showClubModal}
+          onClose={() => setShowClubModal(false)}
+          tmdbId={tmdbId}
+          title={title}
+          posterPath={posterPath}
+        />
+      )}
     </View>
   )
 })

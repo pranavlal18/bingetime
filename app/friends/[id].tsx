@@ -11,6 +11,7 @@ import {
   useFriendTasteSummary,
   useRemoveFriendship,
 } from '@/lib/queries/friends'
+import { useGetOrCreateDmThread } from '@/lib/queries/chats'
 import { hapticLight } from '@/utils/haptics'
 import type { FriendTasteOverlapItem } from '@/types'
 
@@ -84,6 +85,22 @@ export default function FriendDetailScreen() {
   const friendship = (friendships ?? []).find((f) => f.friend.id === id)
   const { data: summary, isLoading } = useFriendTasteSummary(id ?? '')
   const removeFriendship = useRemoveFriendship()
+  const openDm = useGetOrCreateDmThread()
+
+  const handleMessageFriend = async () => {
+    if (!id) return
+    hapticLight()
+    try {
+      const threadId = await openDm.mutateAsync(id)
+      router.push(`/chats/${threadId}` as any)
+    } catch (err) {
+      Toast.show({
+        type: 'error',
+        text1: 'Could not open chat',
+        text2: err instanceof Error ? err.message : 'Try again.',
+      })
+    }
+  }
 
   const handleUnfriend = () => {
     if (!friendship) return
@@ -150,26 +167,41 @@ export default function FriendDetailScreen() {
             </Text>
           )}
 
-          {summary?.share_activity && summary.taste_match_pct !== undefined && (
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
-              <View style={[styles.matchPill, { backgroundColor: colors.primary, marginTop: 0 }]}>
-                <Ionicons name="sparkles" size={14} color={colors.onPrimary} />
-                <Text style={[styles.matchText, { color: colors.onPrimary }]}>
-                  {summary.taste_match_pct}% Taste Match
-                </Text>
-              </View>
+          {friendship?.direction === 'accepted' && (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10, marginTop: 12 }}>
               <Pressable
-                onPress={() => {
-                  hapticLight()
-                  router.push({ pathname: '/friends/blend', params: { friendId: id } } as any)
-                }}
-                style={[styles.matchPill, { backgroundColor: colors.surfaceContainer, marginTop: 0 }]}
+                onPress={handleMessageFriend}
+                disabled={openDm.isPending}
+                style={[styles.matchPill, { backgroundColor: colors.primary, marginTop: 0 }]}
               >
-                <Ionicons name="pie-chart-outline" size={14} color={colors.primary} />
-                <Text style={[styles.matchText, { color: colors.onSurface }]}>
-                  Compare Wrapped
+                <Ionicons name="chatbubble-outline" size={14} color={colors.onPrimary} />
+                <Text style={[styles.matchText, { color: colors.onPrimary }]}>
+                  {openDm.isPending ? 'Opening...' : 'Message'}
                 </Text>
               </Pressable>
+
+              {summary?.share_activity && summary.taste_match_pct !== undefined && (
+                <>
+                  <View style={[styles.matchPill, { backgroundColor: colors.surfaceContainer, marginTop: 0 }]}>
+                    <Ionicons name="sparkles" size={14} color={colors.primary} />
+                    <Text style={[styles.matchText, { color: colors.onSurface }]}>
+                      {summary.taste_match_pct}% Taste Match
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => {
+                      hapticLight()
+                      router.push({ pathname: '/friends/blend', params: { friendId: id } } as any)
+                    }}
+                    style={[styles.matchPill, { backgroundColor: colors.surfaceContainer, marginTop: 0 }]}
+                  >
+                    <Ionicons name="pie-chart-outline" size={14} color={colors.primary} />
+                    <Text style={[styles.matchText, { color: colors.onSurface }]}>
+                      Compare Wrapped
+                    </Text>
+                  </Pressable>
+                </>
+              )}
             </View>
           )}
         </View>

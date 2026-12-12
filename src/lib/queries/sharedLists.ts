@@ -1,15 +1,16 @@
 // ─── Shared Collaborative Watchlists — React Query hooks ───
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { sharedListKeys } from './keys'
 import { fetchOrEnsureMyProfile } from './friends'
 import type {
+  ChatMediaAttachment,
+  ChatMessageView,
   SharedList,
   SharedListItem,
   SharedListMember,
-  SharedListMessage,
   UserProfile,
 } from '@/types'
 
@@ -270,40 +271,80 @@ export function useDeleteSharedList() {
   })
 }
 
+const LIST_CHAT_PAGE_SIZE = 40
+
+const LIST_MESSAGE_SELECT = `
+  id,
+  list_id,
+  sender_id,
+  body,
+  reply_to_id,
+  is_spoiler,
+  media_type,
+  tmdb_id,
+  season_number,
+  episode_number,
+  media_title,
+  media_poster_path,
+  reactions,
+  edited_at,
+  created_at,
+  sender_profile:user_profiles(id, username, display_name, share_activity)
+`
+
+function mapListMessageRow(m: any): ChatMessageView {
+  const sp = Array.isArray(m.sender_profile) ? m.sender_profile[0] : m.sender_profile
+  return {
+    id: m.id,
+    container_id: m.list_id,
+    sender_id: m.sender_id,
+    sender_username: sp?.username ?? null,
+    sender_display_name: sp?.display_name ?? null,
+    body: m.body ?? '',
+    reply_to_id: m.reply_to_id ?? null,
+    is_spoiler: Boolean(m.is_spoiler),
+    media_type: m.media_type ?? null,
+    tmdb_id: m.tmdb_id ?? null,
+    season_number: m.season_number ?? null,
+    episode_number: m.episode_number ?? null,
+    media_title: m.media_title ?? null,
+    media_poster_path: m.media_poster_path ?? null,
+    reactions: (m.reactions && typeof m.reactions === 'object' ? m.reactions : {}) as Record<
+      string,
+      string[]
+    >,
+    edited_at: m.edited_at ?? null,
+    created_at: m.created_at,
+  }
+}
+
 export function useSharedListMessages(listId: string) {
   const { user } = useAuth()
 
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: sharedListKeys.messages(listId),
-    queryFn: async (): Promise<SharedListMessage[]> => {
-      const { data, error } = await supabase
+    initialPageParam: null as string | null,
+    queryFn: async ({ pageParam }): Promise<ChatMessageView[]> => {
+      let query = supabase
         .from('shared_list_messages')
-        .select(`
-          id,
-          list_id,
-          sender_id,
-          body,
-          created_at,
-          sender_profile:user_profiles(id, username, display_name, share_activity)
-        `)
+        .select(LIST_MESSAGE_SELECT)
         .eq('list_id', listId)
         .order('created_at', { ascending: false })
-        .limit(50)
+        .limit(LIST_CHAT_PAGE_SIZE)
 
+      if (pageParam) {
+        query = query.lt('created_at', pageParam)
+      }
+
+      const { data, error } = await query
       if (error) throw new Error(error.message)
 
-      return (data ?? [])
-        .map((m: any) => ({
-          id: m.id,
-          list_id: m.list_id,
-          sender_id: m.sender_id,
-          body: m.body,
-          created_at: m.created_at,
-          sender_profile: Array.isArray(m.sender_profile)
-            ? m.sender_profile[0]
-            : m.sender_profile,
-        }))
-        .reverse()
+      return (data ?? []).map(mapListMessageRow).reverse()
+    },
+    getNextPageParam: (firstLoadedPage) => {
+      // Pages are fetched newest-first; if a full page came back, oldest item's created_at fetches older messages
+      if (!firstLoadedPage || firstLoadedPage.length < LIST_CHAT_PAGE_SIZE) return undefined
+      return firstLoadedPage[0]?.created_at
     },
     enabled: !!user?.id && !!listId,
     staleTime: 1000 * 15,
@@ -315,13 +356,19 @@ export function useSendSharedListMessage() {
   const qc = useQueryClient()
 
   return useMutation({
-    mutationFn: async (input: { listId: string; body: string }): Promise<SharedListMessage> => {
+    mutationFn: async (input: {
+      listId: string
+      body: string
+      replyToId?: string | null
+      isSpoiler?: boolean
+      attachment?: ChatMediaAttachment | null
+    }): Promise<ChatMessageView> => {
       if (!user?.id) throw new Error('Not signed in')
       await fetchOrEnsureMyProfile(user.id, user.email)
 
       const clean = input.body.trim()
-      if (!clean) throw new Error('Message cannot be empty')
-      if (clean.length > 300) throw new Error('Message must be 300 characters or fewer')
+      if (!clean && !input.attachment) throw new Error('Message cannot be empty')
+      if (clean.length > 500) throw new Error('Message must be 500 characters or fewer')
 
       const { data, error } = await supabase
         .from('shared_list_messages')
@@ -329,40 +376,101 @@ export function useSendSharedListMessage() {
           list_id: input.listId,
           sender_id: user.id,
           body: clean,
+          reply_to_id: input.replyToId ?? null,
+          is_spoiler: Boolean(input.isSpoiler),
+          media_type: input.attachment?.media_type ?? null,
+          tmdb_id: input.attachment?.tmdb_id ?? null,
+          season_number: input.attachment?.season_number ?? null,
+          episode_number: input.attachment?.episode_number ?? null,
+          media_title: input.attachment?.media_title ?? null,
+          media_poster_path: input.attachment?.media_poster_path ?? null,
         })
-        .select(`
-          id,
-          list_id,
-          sender_id,
-          body,
-          created_at,
-          sender_profile:user_profiles(id, username, display_name, share_activity)
-        `)
+        .select(LIST_MESSAGE_SELECT)
         .single()
 
       if (error) throw new Error(error.message)
-
-      const row = data as any
-      return {
-        id: row.id,
-        list_id: row.list_id,
-        sender_id: row.sender_id,
-        body: row.body,
-        created_at: row.created_at,
-        sender_profile: Array.isArray(row.sender_profile)
-          ? row.sender_profile[0]
-          : row.sender_profile,
+      return mapListMessageRow(data)
+    },
+    onSuccess: (_created, vars) => {
+      qc.invalidateQueries({ queryKey: sharedListKeys.messages(vars.listId) })
+      if (user?.id) {
+        qc.invalidateQueries({ queryKey: sharedListKeys.list(user.id) })
+        qc.invalidateQueries({ queryKey: sharedListKeys.unreadCounts(user.id) })
       }
     },
-    onSuccess: (created, vars) => {
-      qc.setQueryData<SharedListMessage[]>(sharedListKeys.messages(vars.listId), (prev) => {
-        const list = prev ?? []
-        if (list.some((m) => m.id === created.id)) return list
-        return [...list, created].slice(-50)
-      })
-      qc.invalidateQueries({ queryKey: sharedListKeys.messages(vars.listId) })
-      if (user?.id) qc.invalidateQueries({ queryKey: sharedListKeys.list(user.id) })
+  })
+}
+
+export function useEditSharedListMessage() {
+  const qc = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (input: { listId: string; messageId: string; body: string }) => {
+      const clean = input.body.trim()
+      if (!clean) throw new Error('Message cannot be empty')
+      if (clean.length > 500) throw new Error('Message must be 500 characters or fewer')
+
+      const { error } = await supabase
+        .from('shared_list_messages')
+        .update({ body: clean, edited_at: new Date().toISOString() })
+        .eq('id', input.messageId)
+      if (error) throw new Error(error.message)
     },
+    onSuccess: (_d, vars) => {
+      qc.invalidateQueries({ queryKey: sharedListKeys.messages(vars.listId) })
+    },
+  })
+}
+
+export function useToggleSharedListMessageReaction() {
+  const qc = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (input: { listId: string; messageId: string; emoji: string }) => {
+      const { data, error } = await supabase.rpc('toggle_shared_list_message_reaction', {
+        p_message_id: input.messageId,
+        p_emoji: input.emoji,
+      })
+      if (error) throw new Error(error.message)
+      return data as Record<string, string[]>
+    },
+    onSuccess: (_d, vars) => {
+      qc.invalidateQueries({ queryKey: sharedListKeys.messages(vars.listId) })
+    },
+  })
+}
+
+export function useMarkSharedListRead() {
+  const { user } = useAuth()
+  const qc = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (listId: string) => {
+      const { error } = await supabase.rpc('mark_shared_list_read', { p_list_id: listId })
+      if (error) throw new Error(error.message)
+    },
+    onSuccess: () => {
+      if (user?.id) qc.invalidateQueries({ queryKey: sharedListKeys.unreadCounts(user.id) })
+    },
+  })
+}
+
+export function useSharedListUnreadCounts() {
+  const { user } = useAuth()
+
+  return useQuery({
+    queryKey: sharedListKeys.unreadCounts(user?.id ?? ''),
+    queryFn: async (): Promise<Record<string, number>> => {
+      const { data, error } = await supabase.rpc('get_shared_list_unread_counts')
+      if (error) return {}
+      const map: Record<string, number> = {}
+      for (const row of (data ?? []) as Array<{ list_id: string; unread_count: number }>) {
+        map[row.list_id] = Number(row.unread_count) || 0
+      }
+      return map
+    },
+    enabled: !!user?.id,
+    staleTime: 1000 * 30,
   })
 }
 
@@ -378,9 +486,6 @@ export function useDeleteSharedListMessage() {
       if (error) throw new Error(error.message)
     },
     onSuccess: (_d, vars) => {
-      qc.setQueryData<SharedListMessage[]>(sharedListKeys.messages(vars.listId), (prev) =>
-        (prev ?? []).filter((m) => m.id !== vars.messageId)
-      )
       qc.invalidateQueries({ queryKey: sharedListKeys.messages(vars.listId) })
     },
   })

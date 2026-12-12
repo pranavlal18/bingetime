@@ -75,7 +75,7 @@ export function OverlaySheet({
               backgroundColor: backgroundColor ?? colors.surfaceContainer,
               maxHeight: keyboardOpen ? '100%' : maxHeight,
               padding: noPadding ? 0 : 20,
-              paddingBottom: noPadding ? 0 : keyboardOpen ? 16 : Math.max(insets.bottom, 20),
+              paddingBottom: noPadding ? 0 : keyboardOpen ? 12 : Math.max(insets.bottom, 20),
             },
           ]}
           onPress={(e) => e.stopPropagation()}

@@ -4,9 +4,14 @@ import { router } from 'expo-router'
 import Toast from 'react-native-toast-message'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
-import { sharedListKeys, friendKeys } from '@/lib/queries/keys'
+import { sharedListKeys, friendKeys, chatKeys } from '@/lib/queries/keys'
 import { hapticSuccess } from '@/utils/haptics'
-import type { FriendshipItem } from '@/types'
+import type { ChatThreadSummary, FriendshipItem } from '@/types'
+
+let activeConversationId: string | null = null
+export function setActiveConversationId(id: string | null) {
+  activeConversationId = id
+}
 
 /**
  * Listens for incoming friend requests, accepted requests, recommendations,
@@ -139,6 +144,7 @@ export function useFriendRealtimeAlerts() {
             qc.invalidateQueries({ queryKey: sharedListKeys.all })
           }
           qc.invalidateQueries({ queryKey: sharedListKeys.list(uid) })
+          qc.invalidateQueries({ queryKey: sharedListKeys.unreadCounts(uid) })
         }
       )
       .on(
@@ -151,6 +157,77 @@ export function useFriendRealtimeAlerts() {
         () => {
           qc.invalidateQueries({ queryKey: sharedListKeys.all })
           qc.invalidateQueries({ queryKey: sharedListKeys.list(uid) })
+          qc.invalidateQueries({ queryKey: sharedListKeys.unreadCounts(uid) })
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'chat_messages',
+        },
+        (payload) => {
+          const row = (payload.new ?? payload.old) as {
+            thread_id?: string
+            sender_id?: string
+            body?: string
+            is_spoiler?: boolean
+            spoiler_season?: number | null
+          } | null
+          const threadId = row?.thread_id
+          if (threadId) {
+            qc.invalidateQueries({ queryKey: chatKeys.messages(threadId) })
+          } else {
+            qc.invalidateQueries({ queryKey: chatKeys.all })
+          }
+          qc.invalidateQueries({ queryKey: chatKeys.threads(uid) })
+
+          if (
+            payload.eventType === 'INSERT' &&
+            threadId &&
+            row?.sender_id &&
+            row.sender_id !== uid &&
+            activeConversationId !== threadId
+          ) {
+            const threads = qc.getQueryData<ChatThreadSummary[]>(chatKeys.threads(uid))
+            const thread = threads?.find((t) => t.id === threadId)
+            if (thread?.muted) return
+
+            const cachedFriends = qc.getQueryData<FriendshipItem[]>(friendKeys.list(uid))
+            const sender = cachedFriends?.find((f) => f.friend.id === row.sender_id)?.friend
+            const senderName = sender?.username ? `@${sender.username}` : 'Friend'
+            const title =
+              thread?.kind === 'club' && thread.title
+                ? `${thread.title} · ${senderName}`
+                : senderName
+            const preview =
+              row.is_spoiler || row.spoiler_season != null
+                ? '🔒 Spoiler message'
+                : row.body?.trim() || 'Sent a title card'
+
+            hapticSuccess()
+            Toast.show({
+              type: 'info',
+              text1: title,
+              text2: preview,
+              onPress: () => {
+                Toast.hide()
+                router.push(`/chats/${threadId}` as any)
+              },
+            })
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'chat_members',
+        },
+        () => {
+          qc.invalidateQueries({ queryKey: chatKeys.threads(uid) })
         }
       )
       .subscribe()

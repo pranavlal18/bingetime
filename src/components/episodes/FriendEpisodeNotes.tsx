@@ -15,6 +15,7 @@ interface FriendEpisodeNotesProps {
   seasonNumber: number
   episodeNumber: number
   callerWatched: boolean
+  onFocusInput?: () => void
 }
 
 export const FriendEpisodeNotes = memo(function FriendEpisodeNotes({
@@ -22,6 +23,7 @@ export const FriendEpisodeNotes = memo(function FriendEpisodeNotes({
   seasonNumber,
   episodeNumber,
   callerWatched,
+  onFocusInput,
 }: FriendEpisodeNotesProps) {
   const { colors } = useTheme()
   const { data, isLoading } = useEpisodeNotes(tmdbId, seasonNumber, episodeNumber)
@@ -96,6 +98,7 @@ export const FriendEpisodeNotes = memo(function FriendEpisodeNotes({
               <TextInput
                 value={draft}
                 onChangeText={setDraft}
+                onFocus={onFocusInput}
                 placeholder="Leave a 1-line reaction for friends (spoiler-safe)..."
                 placeholderTextColor={colors.outline}
                 maxLength={280}

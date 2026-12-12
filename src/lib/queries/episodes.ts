@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { getSeasonDetails } from '@/lib/tmdb'
 import { useAuth } from '@/contexts/AuthContext'
-import { episodeKeys, showKeys, wrappedKeys } from './keys'
+import { episodeKeys, showKeys, wrappedKeys, chatKeys } from './keys'
 import type { TMDbSeasonDetails, EpisodeCardData, ShowWithUserData } from '@/types'
 
 // ── Types ──
@@ -269,8 +269,9 @@ export function useToggleEpisodeWatched() {
       // Refresh stats (weekly chart, watch time, catch-up rate, etc.)
       queryClient.invalidateQueries({ queryKey: ['stats'] })
       queryClient.invalidateQueries({ queryKey: wrappedKeys.all })
-      // Refresh spoiler-gated episode notes in case caller just watched/unwatched
+      // Refresh spoiler-gated episode notes & Show Clubs in case caller just watched/unwatched
       queryClient.invalidateQueries({ queryKey: ['friends', 'episode-notes'] })
+      queryClient.invalidateQueries({ queryKey: chatKeys.all })
     },
   })
 }
@@ -377,8 +378,9 @@ export function useBatchMarkWatched() {
       // Refresh stats (weekly chart, watch time, catch-up rate, etc.)
       queryClient.invalidateQueries({ queryKey: ['stats'] })
       queryClient.invalidateQueries({ queryKey: wrappedKeys.all })
-      // Refresh spoiler-gated episode notes in case caller just watched/unwatched
+      // Refresh spoiler-gated episode notes & Show Clubs in case caller just watched/unwatched
       queryClient.invalidateQueries({ queryKey: ['friends', 'episode-notes'] })
+      queryClient.invalidateQueries({ queryKey: chatKeys.all })
     },
   })
 }

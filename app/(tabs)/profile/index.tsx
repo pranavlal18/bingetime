@@ -32,7 +32,8 @@ import {
   useFriendships,
   useRecommendationsInbox,
 } from '@/lib/queries/friends'
-import { useSharedLists } from '@/lib/queries/sharedLists'
+import { useSharedLists, useSharedListUnreadCounts } from '@/lib/queries/sharedLists'
+import { useChatThreads } from '@/lib/queries/chats'
 import { isWrappedFeatured, wrappedYearFor } from '@/lib/wrapped/logic'
 import WrappedPromoCard from '@/components/wrapped/WrappedPromoCard'
 import SkeletonBlock from '@/components/skeletons/SkeletonBlock'
@@ -556,6 +557,8 @@ export default function ProfileScreen() {
   const { data: friendships } = useFriendships()
   const { data: inbox } = useRecommendationsInbox()
   const { data: sharedLists } = useSharedLists()
+  const { data: listUnreads = {} } = useSharedListUnreadCounts()
+  const { data: chatThreads = [] } = useChatThreads()
   const { data: shows, isLoading: showsLoading } = useShows()
   const { data: movies, isLoading: moviesLoading } = useMovies()
   const { data: continueWatching } = useContinueWatching()
@@ -863,6 +866,8 @@ export default function ProfileScreen() {
           const acceptedCount = (friendships ?? []).filter((f) => f.direction === 'accepted').length
           const pendingReqCount = (friendships ?? []).filter((f) => f.direction === 'incoming').length
           const unreadRecsCount = (inbox ?? []).filter((r) => !r.seen_at).length
+          const unreadChatsCount = chatThreads.reduce((sum, t) => sum + (t.unread_count || 0), 0)
+          const unreadListChatsCount = Object.values(listUnreads).reduce((a, b) => a + b, 0)
           const listsCount = sharedLists?.length ?? 0
           return (
             <View
@@ -936,6 +941,46 @@ export default function ProfileScreen() {
                     {listsCount} shared
                   </Text>
                 </View>
+                {unreadListChatsCount > 0 && (
+                  <View style={{ backgroundColor: colors.primary, borderRadius: 999, paddingHorizontal: 6, paddingVertical: 2 }}>
+                    <Text style={{ fontFamily: 'Inter', fontSize: 10, fontWeight: '700', color: colors.onPrimary }}>
+                      {unreadListChatsCount}
+                    </Text>
+                  </View>
+                )}
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  hapticLight()
+                  router.push('/chats' as any)
+                }}
+                style={{
+                  backgroundColor: colors.surfaceContainer,
+                  borderRadius: 14,
+                  paddingVertical: 12,
+                  paddingHorizontal: 12,
+                  borderWidth: 1,
+                  borderColor: 'rgba(255,255,255,0.06)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+                accessibilityLabel="Messages"
+              >
+                <Ionicons name="chatbubbles-outline" size={18} color={colors.primary} />
+                {unreadChatsCount > 0 && (
+                  <View
+                    style={{
+                      position: 'absolute',
+                      top: 6,
+                      right: 6,
+                      width: 8,
+                      height: 8,
+                      borderRadius: 4,
+                      backgroundColor: colors.primary,
+                    }}
+                  />
+                )}
               </Pressable>
 
               <Pressable
