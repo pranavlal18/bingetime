@@ -274,8 +274,7 @@ export default function WrappedDeck({ stats, prevStats, onClose }: WrappedDeckPr
     <View style={styles.root}>
       <StatusBar style="light" />
       <Animated.View style={[StyleSheet.absoluteFill, backdropStyle]} pointerEvents="none">
-        <AmbientGlow color={WRAPPED_COLORS.purpleDeep} size={420} opacity={0.18} style={{ top: -60, left: -40 }} />
-        <AmbientGlow color={WRAPPED_COLORS.amberMid} size={340} opacity={0.1} style={{ bottom: -40, right: -60 }} />
+        <AmbientGlow color={WRAPPED_COLORS.purpleDeep} size={360} opacity={0.1} style={{ top: -80, left: -40 }} />
       </Animated.View>
 
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
@@ -295,7 +294,7 @@ export default function WrappedDeck({ stats, prevStats, onClose }: WrappedDeckPr
                   {
                     backgroundColor:
                       i === index
-                        ? WRAPPED_COLORS.amberMid
+                        ? '#E8A85A'
                         : i < index
                           ? WRAPPED_COLORS.purpleMid
                           : 'rgba(255, 255, 255, 0.14)',
@@ -306,48 +305,50 @@ export default function WrappedDeck({ stats, prevStats, onClose }: WrappedDeckPr
           ))}
         </View>
 
-        <Pressable
-          onPress={() => {
-            hapticLight()
-            setShareOpen(true)
-          }}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Share Wrapped story"
-          style={styles.headerBtn}
-        >
-          <Ionicons name="share-outline" size={18} color={WRAPPED_COLORS.textSecondary} />
-        </Pressable>
+        <View style={styles.headerActions}>
+          <Pressable
+            onPress={() => {
+              hapticLight()
+              setShareOpen(true)
+            }}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Share Wrapped story"
+            style={styles.headerBtn}
+          >
+            <Ionicons name="share-outline" size={16} color={WRAPPED_COLORS.textSecondary} />
+          </Pressable>
 
-        <Pressable
-          onPress={() => {
-            hapticLight()
-            sound.toggleMute()
-          }}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel={sound.muted ? 'Unmute Wrapped audio' : 'Mute Wrapped audio'}
-          style={styles.headerBtn}
-        >
-          <Ionicons
-            name={sound.muted ? 'volume-mute-outline' : 'volume-high-outline'}
-            size={18}
-            color={sound.muted ? WRAPPED_COLORS.textMuted : WRAPPED_COLORS.textSecondary}
-          />
-        </Pressable>
+          <Pressable
+            onPress={() => {
+              hapticLight()
+              sound.toggleMute()
+            }}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={sound.muted ? 'Unmute Wrapped audio' : 'Mute Wrapped audio'}
+            style={styles.headerBtn}
+          >
+            <Ionicons
+              name={sound.muted ? 'volume-mute-outline' : 'volume-high-outline'}
+              size={16}
+              color={sound.muted ? WRAPPED_COLORS.textMuted : WRAPPED_COLORS.textSecondary}
+            />
+          </Pressable>
 
-        <Pressable
-          onPress={() => {
-            hapticLight()
-            onClose()
-          }}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Close Wrapped"
-          style={styles.headerBtn}
-        >
-          <Ionicons name="close" size={20} color={WRAPPED_COLORS.textSecondary} />
-        </Pressable>
+          <Pressable
+            onPress={() => {
+              hapticLight()
+              onClose()
+            }}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Close Wrapped"
+            style={styles.headerBtn}
+          >
+            <Ionicons name="close" size={18} color={WRAPPED_COLORS.textSecondary} />
+          </Pressable>
+        </View>
       </View>
 
       <Animated.ScrollView
@@ -400,32 +401,36 @@ export default function WrappedDeck({ stats, prevStats, onClose }: WrappedDeckPr
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: WRAPPED_COLORS.bg,
+    backgroundColor: '#0A0A0F',
   },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     zIndex: 10,
   },
   segments: {
-    flex: 1,
+    width: '100%',
     flexDirection: 'row',
-    gap: 4,
+    gap: 6,
   },
   segmentHit: {
     flex: 1,
-    paddingVertical: 8,
+    paddingVertical: 6,
   },
   segment: {
     height: 3,
     borderRadius: 1.5,
   },
+  headerActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 6,
+  },
   headerBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     backgroundColor: 'rgba(255, 255, 255, 0.06)',
     alignItems: 'center',
     justifyContent: 'center',

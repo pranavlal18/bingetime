@@ -20,6 +20,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     bundleIdentifier: 'com.bingetime.app',
   },
   android: {
+    softwareKeyboardLayoutMode: 'resize',
     adaptiveIcon: {
       backgroundColor: '#F6F2EA',
       foregroundImage: './assets/android-icon-foreground.png',

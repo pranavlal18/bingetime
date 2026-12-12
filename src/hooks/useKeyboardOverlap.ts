@@ -1,29 +1,35 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Dimensions, Keyboard, LayoutChangeEvent, Platform } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useGlobalKeyboard } from '@/contexts/KeyboardContext'
 
 /**
  * Computes exact bottom padding needed to keep bottom sheets and pinned
  * composers above the soft keyboard on both iOS and Android.
  *
- * On Android 15+ edge-to-edge (`decorFitsSystemWindows = false`), the OS does
- * not shrink the root view (`osShrank === 0`) AND React Native's `ReactRootView`
- * emits `keyboardDidShow.endCoordinates.height` as `imeInsets.bottom - barInsets.bottom`,
- * which omits `insets.bottom` even though our full-screen views extend behind
- * the navigation bar. Adding `insets.bottom` when edge-to-edge is active and the
- * OS did not resize the container keeps inputs and sheets flush above the keyboard.
+ * Combines two independent native signals:
+ * 1. Reanimated's `useAnimatedKeyboard` (via `KeyboardProvider`) which listens
+ *    directly to `WindowInsetsAnimationCompat` + `OnApplyWindowInsetsListener`
+ *    on the Android DecorView (reliable even on Android 15+ edge-to-edge or
+ *    when `ReactRootView.keyboardDidShow` misses updates).
+ * 2. React Native's `Keyboard` events + `Keyboard.metrics()` with edge-to-edge
+ *    `insets.bottom` compensation (`ReactRootView` emits `ime - barInsets`).
+ *
+ * Subtracts any layout shrinkage (`osShrank`) already performed by the OS so it
+ * never double-pads.
  */
 export function useKeyboardOverlap(enabled = true) {
   const insets = useSafeAreaInsets()
-  const [keyboardHeight, setKeyboardHeight] = useState(0)
+  const { reanimatedHeight, reanimatedOpen } = useGlobalKeyboard()
+  const [rnKeyboardHeight, setRnKeyboardHeight] = useState(0)
   const [containerHeight, setContainerHeight] = useState(0)
   const restHeightRef = useRef(0)
-  const keyboardHeightRef = useRef(0)
+  const isOpenRef = useRef(false)
 
   useEffect(() => {
     if (!enabled) {
-      keyboardHeightRef.current = 0
-      setKeyboardHeight(0)
+      isOpenRef.current = false
+      setRnKeyboardHeight(0)
       setContainerHeight(0)
       restHeightRef.current = 0
       return
@@ -32,8 +38,8 @@ export function useKeyboardOverlap(enabled = true) {
     const currentMetrics = Keyboard.metrics()
     const initialH = currentMetrics?.height ?? 0
     if (initialH > 0) {
-      keyboardHeightRef.current = initialH
-      setKeyboardHeight(initialH)
+      isOpenRef.current = true
+      setRnKeyboardHeight(initialH)
     }
 
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow'
@@ -42,13 +48,13 @@ export function useKeyboardOverlap(enabled = true) {
     const showSub = Keyboard.addListener(showEvent, (e) => {
       const h = e.endCoordinates?.height ?? 0
       if (h > 0) {
-        keyboardHeightRef.current = h
-        setKeyboardHeight(h)
+        isOpenRef.current = true
+        setRnKeyboardHeight(h)
       }
     })
     const hideSub = Keyboard.addListener(hideEvent, () => {
-      keyboardHeightRef.current = 0
-      setKeyboardHeight(0)
+      isOpenRef.current = false
+      setRnKeyboardHeight(0)
     })
 
     return () => {
@@ -57,10 +63,14 @@ export function useKeyboardOverlap(enabled = true) {
     }
   }, [enabled])
 
+  useEffect(() => {
+    isOpenRef.current = enabled && (reanimatedOpen || rnKeyboardHeight > 0)
+  }, [enabled, reanimatedOpen, rnKeyboardHeight])
+
   const onLayout = useCallback((e: LayoutChangeEvent) => {
     const h = e.nativeEvent.layout.height
     setContainerHeight(h)
-    if (keyboardHeightRef.current === 0 && h > restHeightRef.current) {
+    if (!isOpenRef.current && h > restHeightRef.current) {
       restHeightRef.current = h
     }
   }, [])
@@ -77,21 +87,25 @@ export function useKeyboardOverlap(enabled = true) {
     insets.bottom > 0 &&
     windowHeight >= screenHeight - 4
 
-  // When edge-to-edge is active and the OS did not shrink the container,
-  // ReactRootView subtracted barInsets.bottom from imeInsets.bottom.
-  const effectiveKeyboardHeight =
-    keyboardHeight > 0 && isEdgeToEdgeAndroid && osShrank < 8
-      ? keyboardHeight + insets.bottom
-      : keyboardHeight
+  // RN's keyboardDidShow subtracts barInsets.bottom from imeInsets.bottom;
+  // add insets.bottom back when edge-to-edge is active and OS didn't shrink.
+  const rnEffectiveHeight =
+    rnKeyboardHeight > 0 && isEdgeToEdgeAndroid && osShrank < 8
+      ? rnKeyboardHeight + insets.bottom
+      : rnKeyboardHeight
+
+  // Reanimated's Keyboard.kt already accounts for navigationBar translucency
+  // when configured with isEdgeToEdgeAndroid.
+  const combinedHeight = Math.max(reanimatedHeight, rnEffectiveHeight)
 
   const overlap =
-    enabled && effectiveKeyboardHeight > 0
-      ? Math.max(0, effectiveKeyboardHeight - osShrank)
-      : 0
+    enabled && combinedHeight > 0 ? Math.max(0, combinedHeight - osShrank) : 0
+
+  const keyboardOpen = enabled && (reanimatedOpen || rnKeyboardHeight > 0)
 
   return {
-    keyboardOpen: enabled && keyboardHeight > 0,
-    keyboardHeight: enabled ? effectiveKeyboardHeight : 0,
+    keyboardOpen,
+    keyboardHeight: enabled ? combinedHeight : 0,
     overlap,
     onLayout,
   }

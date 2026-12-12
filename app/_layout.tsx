@@ -17,6 +17,7 @@ import {
   BarlowCondensed_800ExtraBold,
 } from '@expo-google-fonts/barlow-condensed'
 import { useAuth, AuthProvider } from '@/contexts/AuthContext'
+import { KeyboardProvider } from '@/contexts/KeyboardContext'
 import { PortalHost, PortalProvider } from '@/contexts/PortalContext'
 import { ThemeProvider, useTheme } from '@/contexts/ThemeContext'
 import { useAppStore } from '@/stores/appStore'
@@ -383,13 +384,15 @@ export default function RootLayout() {
         {fontsLoaded ? (
           <AuthProvider>
             <ThemeProvider>
-              <PortalProvider>
-                <ErrorBoundary>
-                  {/* Inside ThemeProvider so the banner can use theme tokens */}
-                  <OfflineBanner />
-                  <InnerLayout />
-                </ErrorBoundary>
-              </PortalProvider>
+              <KeyboardProvider>
+                <PortalProvider>
+                  <ErrorBoundary>
+                    {/* Inside ThemeProvider so the banner can use theme tokens */}
+                    <OfflineBanner />
+                    <InnerLayout />
+                  </ErrorBoundary>
+                </PortalProvider>
+              </KeyboardProvider>
             </ThemeProvider>
           </AuthProvider>
         ) : (
