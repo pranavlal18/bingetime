@@ -14,6 +14,7 @@ import {
 import { useGetOrCreateDmThread } from '@/lib/queries/chats'
 import { hapticLight } from '@/utils/haptics'
 import type { FriendTasteOverlapItem } from '@/types'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 
 function PosterShelf({
   title,
@@ -79,6 +80,7 @@ function PosterShelf({
 export default function FriendDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const insets = useSafeAreaInsets()
 
   const { data: friendships } = useFriendships()
@@ -130,7 +132,7 @@ export default function FriendDetailScreen() {
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View style={[styles.container, { backgroundColor: wallpaperActive ? 'transparent' : colors.background }]}>
       <Stack.Screen options={{ headerShown: false }} />
 
       <View style={[styles.header, { paddingTop: insets.top + 12 }]}>

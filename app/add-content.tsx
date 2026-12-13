@@ -23,6 +23,7 @@ import { parseTitleQuery, type ParsedQuery } from '@/lib/cactus/parseTitleQuery'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 
 const SCREEN_WIDTH = Dimensions.get('window').width
 
@@ -42,6 +43,7 @@ interface SearchResult {
 
 export default function AddContentScreen() {
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const insets = useSafeAreaInsets()
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -242,7 +244,7 @@ export default function AddContentScreen() {
   const formatGenres = (ids: number[]) =>
     ids.slice(0, 3).map((id) => genreMap[id] || id).join(', ')
 
-  const styles = useMemo(() => createStyles(colors), [colors])
+  const styles = useMemo(() => createStyles(colors, wallpaperActive), [colors, wallpaperActive])
 
   return (
     <View style={styles.container}>
@@ -409,9 +411,9 @@ export default function AddContentScreen() {
 
 // ── Styles ──
 
-function createStyles(colors: any) {
+function createStyles(colors: any, wallpaperActive: boolean) {
   return StyleSheet.create({
-    container: { flex: 1, backgroundColor: colors.background },
+    container: { flex: 1, backgroundColor: wallpaperActive ? 'transparent' : colors.background },
     header: {
       flexDirection: 'row',
       alignItems: 'center',

@@ -23,9 +23,11 @@ import {
 } from '@/lib/queries/sharedLists'
 import { OverlaySheet } from '@/components/ui/OverlaySheet'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 
 export default function SharedListsScreen() {
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const insets = useSafeAreaInsets()
 
   const { data: lists, isLoading, refetch } = useSharedLists()
@@ -77,7 +79,7 @@ export default function SharedListsScreen() {
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View style={[styles.container, { backgroundColor: wallpaperActive ? 'transparent' : colors.background }]}>
       <Stack.Screen options={{ headerShown: false }} />
 
       <View style={[styles.header, { paddingTop: insets.top + 12 }]}>

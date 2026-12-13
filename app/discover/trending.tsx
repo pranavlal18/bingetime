@@ -26,6 +26,7 @@ import { getImageUrl } from '@/lib/tmdb'
 import { typography, spacing, borderRadius } from '@/theme'
 import { useTheme } from '@/contexts/ThemeContext'
 import type { DiscoverResult, MediaFilter } from '@/lib/queries/discover'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 
 const SCREEN_WIDTH = Dimensions.get('window').width
 const SIDE_OFFSET = 20
@@ -173,6 +174,7 @@ const GridCard = memo(function GridCard({ item, onAdd, onRemove, isAdding, isRem
 
 export default function TrendingScreen() {
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const insets = useSafeAreaInsets()
   const [filter, setFilter] = useState<MediaFilter>('all')
 
@@ -257,7 +259,7 @@ export default function TrendingScreen() {
   const styles = useMemo(() => StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: colors.background,
+      backgroundColor: wallpaperActive ? 'transparent' : colors.background,
     },
     centered: {
       justifyContent: 'center',
@@ -346,7 +348,7 @@ export default function TrendingScreen() {
       color: colors.outline,
       textAlign: 'center',
     },
-  }), [colors])
+  }), [colors, wallpaperActive])
 
   if (isLoading) {
     return (

@@ -22,6 +22,7 @@ import { getImageUrl } from '@/lib/tmdb'
 import { typography, spacing, borderRadius } from '@/theme'
 import { useTheme } from '@/contexts/ThemeContext'
 import type { FavoriteMovie } from '@/lib/queries/movies'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 
 const SCREEN_WIDTH = Dimensions.get('window').width
 const GRID_GAP = 12
@@ -308,6 +309,7 @@ const ListItem = memo(function ListItem({
 
 export default function FavoriteMoviesScreen() {
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const insets = useSafeAreaInsets()
   const { data: movies, isLoading, isRefetching, refetch } = useFavoriteMovies()
   const [sortMode, setSortMode] = useState<SortMode>('recent')
@@ -316,7 +318,7 @@ export default function FavoriteMoviesScreen() {
   const styles = useMemo(() => StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: colors.surface,
+      backgroundColor: wallpaperActive ? 'transparent' : colors.surface,
     },
     centered: {
       justifyContent: 'center',
@@ -386,7 +388,7 @@ export default function FavoriteMoviesScreen() {
       textAlign: 'center',
       lineHeight: 20,
     },
-  }), [colors])
+  }), [colors, wallpaperActive])
 
   // ── Sort ──
 

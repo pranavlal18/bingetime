@@ -4,6 +4,7 @@ import { memo, useMemo } from 'react'
 import { View, StyleSheet } from 'react-native'
 import ShimmerSkeleton from '@/components/ui/ShimmerSkeleton'
 import { useTheme } from '@/contexts/ThemeContext'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 
 // ── Shared pulsing block ──
 
@@ -117,10 +118,11 @@ function MarathonRowSkeleton() {
 
 export function StatsPageSkeleton() {
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const SIDE_OFFSET = 20
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
+    <View style={{ flex: 1, backgroundColor: wallpaperActive ? 'transparent' : colors.background }}>
       {/* ── Header ── */}
       <View
         style={{

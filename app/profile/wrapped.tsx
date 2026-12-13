@@ -12,9 +12,11 @@ import WrappedDeck from '@/components/wrapped/WrappedDeck'
 import SkeletonBlock from '@/components/skeletons/SkeletonBlock'
 import { hapticLight } from '@/utils/haptics'
 import { WRAPPED_COLORS } from '@/theme/wrappedTokens'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 
 export default function WrappedScreen() {
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const insets = useSafeAreaInsets()
   const year = wrappedYearFor()
   const { data, isLoading, isError, refetch } = useWrappedStats(year)
@@ -41,7 +43,7 @@ export default function WrappedScreen() {
 
   if (isError || !data) {
     return (
-      <View style={[styles.center, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+      <View style={[styles.center, { backgroundColor: wallpaperActive ? 'transparent' : colors.background, paddingTop: insets.top }]}>
         <Pressable
           onPress={() => {
             hapticLight()
@@ -79,7 +81,7 @@ export default function WrappedScreen() {
 
   if (data.totals.total_seconds === 0) {
     return (
-      <View style={[styles.center, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+      <View style={[styles.center, { backgroundColor: wallpaperActive ? 'transparent' : colors.background, paddingTop: insets.top }]}>
         <Pressable
           onPress={() => {
             hapticLight()

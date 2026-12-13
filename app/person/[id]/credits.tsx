@@ -19,6 +19,7 @@ import { typography, spacing, borderRadius } from '@/theme'
 import { useTheme } from '@/contexts/ThemeContext'
 import { useAuth } from '@/contexts/AuthContext'
 import { Alert } from 'react-native'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 
 type MediaFilter = 'all' | 'movie' | 'tv'
 type SortKey = 'newest' | 'oldest' | 'popular' | 'az'
@@ -54,6 +55,7 @@ export default function PersonCreditsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const insets = useSafeAreaInsets()
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const [containerW, setContainerW] = useState(0)
 
   const cellWidth = useMemo(() => {
@@ -92,7 +94,7 @@ export default function PersonCreditsScreen() {
       StyleSheet.create({
         container: {
           flex: 1,
-          backgroundColor: colors.surface,
+          backgroundColor: wallpaperActive ? 'transparent' : colors.surface,
         },
         centered: {
           flex: 1,
@@ -241,7 +243,7 @@ export default function PersonCreditsScreen() {
           paddingHorizontal: 24,
         },
       }),
-    [colors]
+    [colors, wallpaperActive]
   )
 
   const credits = useMemo(() => {

@@ -41,6 +41,7 @@ import { prefetchTitleDetails } from '@/lib/queries/prefetch'
 import { getImageUrl, type DiscoverFilterKind, type GenreSortBy } from '@/lib/tmdb'
 import { getLogoIsDark } from '@/utils/logoLuminance'
 import { borderRadius, spacing } from '@/theme'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import { useTheme } from '@/contexts/ThemeContext'
 import { useAuth } from '@/contexts/AuthContext'
 import ErrorState from '@/components/ui/ErrorState'
@@ -241,6 +242,7 @@ export default function CollectionBrowser({
 }: CollectionBrowserProps) {
   const insets = useSafeAreaInsets()
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const { user } = useAuth()
 
   const [sortBy, setSortBy] = useState<GenreSortBy>('popularity.desc')
@@ -503,7 +505,7 @@ export default function CollectionBrowser({
       StyleSheet.create({
         container: {
           flex: 1,
-          backgroundColor: colors.background,
+          backgroundColor: wallpaperActive ? 'transparent' : colors.background,
         },
         centered: {
           flex: 1,
@@ -609,7 +611,7 @@ export default function CollectionBrowser({
           color: colors.onPrimary,
         },
       }),
-    [colors]
+    [colors, wallpaperActive]
   )
 
   // Type-aware empty copy for the Shows/Movies toggle

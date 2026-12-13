@@ -41,10 +41,12 @@ import { useTypingIndicator } from '@/hooks/useTypingIndicator'
 import { setActiveConversationId } from '@/hooks/useFriendRealtimeAlerts'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
 import type { ChatMediaAttachment, ChatMessageView } from '@/types'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 
 export default function SharedListDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const { user } = useAuth()
   const insets = useSafeAreaInsets()
 
@@ -239,7 +241,7 @@ export default function SharedListDetailScreen() {
       onLayout={onLayout}
       style={[
         styles.container,
-        { backgroundColor: colors.background },
+        { backgroundColor: wallpaperActive ? 'transparent' : colors.background },
         animatedPaddingStyle,
       ]}
     >

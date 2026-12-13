@@ -41,6 +41,7 @@ import { TitleFriendsSection } from '@/components/friends/TitleFriendsSection'
 import { isAired, getDaysUntilAiring, isNew, formatRuntime } from '@/utils'
 import type { EpisodeWithStatus } from '@/lib/queries/episodes'
 import type { TMDbShowDetails } from '@/types'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window')
 const BACKDROP_HEIGHT = 380
@@ -59,6 +60,7 @@ export default function ShowDetailScreen() {
   const insets = useSafeAreaInsets()
   const scrollRef = useRef<ScrollView>(null)
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
 
   const styles = useMemo(
     () =>
@@ -88,7 +90,7 @@ export default function ShowDetailScreen() {
         },
         container: {
           flex: 1,
-          backgroundColor: colors.surface,
+          backgroundColor: wallpaperActive ? 'transparent' : colors.surface,
         },
         centered: {
           justifyContent: 'center',
@@ -295,7 +297,7 @@ export default function ShowDetailScreen() {
 
         // Sticky tab bar wrapper — opaque bg so episode rows scroll underneath
         tabsSticky: {
-          backgroundColor: colors.surface,
+          backgroundColor: wallpaperActive ? 'transparent' : colors.surface,
           paddingTop: spacing.stackSm,
           paddingBottom: spacing.unit,
           zIndex: 10,

@@ -37,6 +37,7 @@ import { useTitleCredits } from '@/lib/queries/credits'
 import { TitleFriendsSection } from '@/components/friends/TitleFriendsSection'
 import { typography, spacing, borderRadius } from '@/theme'
 import { useTheme } from '@/contexts/ThemeContext'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window')
 const BACKDROP_HEIGHT = 320
@@ -74,12 +75,13 @@ export default function MovieDetailScreen() {
   const insets = useSafeAreaInsets()
   const scrollY = useRef(new Animated.Value(0)).current
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
 
 
   const styles = useMemo(() => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.surface,
+    backgroundColor: wallpaperActive ? 'transparent' : colors.surface,
   },
   centered: {
     justifyContent: 'center',
@@ -413,7 +415,7 @@ export default function MovieDetailScreen() {
     lineHeight: typography.labelSm.lineHeight,
     color: colors.onSecondaryContainer,
   },
-}), [colors])
+}), [colors, wallpaperActive])
 
   // Detect if the id param is a TMDb ID (numeric) vs a UUID
   const isTmdbIdParam = /^\d+$/.test(rawId)

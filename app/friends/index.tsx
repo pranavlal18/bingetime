@@ -30,9 +30,11 @@ import { useSharedLists, useSharedListUnreadCounts } from '@/lib/queries/sharedL
 import { useChatThreads } from '@/lib/queries/chats'
 import { useKeyboardOverlap } from '@/hooks/useKeyboardOverlap'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 
 export default function FriendsScreen() {
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const insets = useSafeAreaInsets()
   const { invite } = useLocalSearchParams<{ invite?: string }>()
 
@@ -132,7 +134,7 @@ export default function FriendsScreen() {
   return (
     <Animated.View
       onLayout={onLayout}
-      style={[styles.container, { backgroundColor: colors.background }, animatedPaddingStyle]}
+      style={[styles.container, { backgroundColor: wallpaperActive ? 'transparent' : colors.background }, animatedPaddingStyle]}
     >
       <Stack.Screen options={{ headerShown: false }} />
 

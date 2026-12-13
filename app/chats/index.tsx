@@ -21,9 +21,11 @@ import { useSharedLists, useSharedListUnreadCounts } from '@/lib/queries/sharedL
 import { formatChatTime } from '@/components/chat/MessageBubble'
 import { getImageUrl } from '@/lib/tmdb'
 import { hapticLight } from '@/utils/haptics'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 
 export default function ChatsScreen() {
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const insets = useSafeAreaInsets()
 
   const { data: threads = [], isLoading, refetch: refetchThreads } = useChatThreads()
@@ -64,7 +66,7 @@ export default function ChatsScreen() {
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View style={[styles.container, { backgroundColor: wallpaperActive ? 'transparent' : colors.background }]}>
       <Stack.Screen options={{ headerShown: false }} />
 
       <View style={[styles.header, { paddingTop: insets.top + 12 }]}>

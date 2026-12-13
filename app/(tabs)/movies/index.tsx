@@ -19,7 +19,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
 import { hapticLight } from '@/utils/haptics'
 import { useMovies, useToggleMovieWatched, useRefreshMovieReleaseDates } from '@/lib/queries/movies'
-import { useAppStore } from '@/stores/appStore'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import { useEffect } from 'react'
 import { useTheme } from '@/contexts/ThemeContext'
 import { getImageUrl } from '@/lib/tmdb'
@@ -47,6 +47,7 @@ function MoviesScreenContent() {
   const hasRunReleaseDateSync = useAppStore((s) => s.hasRunReleaseDateSync)
   const setHasRunReleaseDateSync = useAppStore((s) => s.setHasRunReleaseDateSync)
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
 
   const { data: movies, isLoading, isRefetching, refetch } = useMovies()
   const toggleWatched = useToggleMovieWatched()
@@ -267,7 +268,7 @@ function MoviesScreenContent() {
       StyleSheet.create({
         container: {
           flex: 1,
-          backgroundColor: colors.surface,
+          backgroundColor: wallpaperActive ? 'transparent' : colors.surface,
         },
         centered: {
           justifyContent: 'center',
@@ -422,7 +423,7 @@ function MoviesScreenContent() {
           lineHeight: 20,
         },
       }),
-    [colors]
+    [colors, wallpaperActive]
   )
 
   // Empty state — watchlist gets rich card with CTA, upcoming stays subtle

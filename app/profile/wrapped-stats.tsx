@@ -10,6 +10,7 @@ import { formatDuration, formatMinutes, getReliableBiggestDay, wrappedYearFor } 
 import { BigValue, PeriodBarChart, RankedListItem, StatBlock } from '@/components/stats'
 import SkeletonBlock from '@/components/skeletons/SkeletonBlock'
 import { hapticLight } from '@/utils/haptics'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -31,6 +32,7 @@ function DetailRow({ label, value }: { label: string; value: string }) {
 
 export default function WrappedStatsScreen() {
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const insets = useSafeAreaInsets()
   const year = wrappedYearFor()
   const { data: stats, isLoading, isError, refetch } = useWrappedStats(year)
@@ -62,7 +64,7 @@ export default function WrappedStatsScreen() {
       <View
         style={[
           styles.container,
-          { backgroundColor: colors.background, paddingTop: insets.top + 12 },
+          { backgroundColor: wallpaperActive ? 'transparent' : colors.background, paddingTop: insets.top + 12 },
         ]}
       >
         {header}
@@ -78,7 +80,7 @@ export default function WrappedStatsScreen() {
       <View
         style={[
           styles.container,
-          { backgroundColor: colors.background, paddingTop: insets.top + 12 },
+          { backgroundColor: wallpaperActive ? 'transparent' : colors.background, paddingTop: insets.top + 12 },
         ]}
       >
         {header}
@@ -151,7 +153,7 @@ export default function WrappedStatsScreen() {
 
   return (
     <ScrollView
-      style={{ backgroundColor: colors.background }}
+      style={{ backgroundColor: wallpaperActive ? 'transparent' : colors.background }}
       contentContainerStyle={[
         styles.scrollContent,
         { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 32 },

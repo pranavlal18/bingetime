@@ -16,7 +16,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { router, Stack } from 'expo-router'
 import { hapticLight } from '@/utils/haptics'
 import { useMovies, useToggleMovieWatched } from '@/lib/queries/movies'
-import { useAppStore } from '@/stores/appStore'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import { typography, spacing, borderRadius } from '@/theme'
 import { useTheme } from '@/contexts/ThemeContext'
 import MovieCard from '@/components/movies/MovieCard'
@@ -55,6 +55,7 @@ export default function AllMoviesScreen() {
   const [activeFilter, setActiveFilter] = useState<MovieFilter>('all')
 
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const isGrid = viewMode === 'poster-grid'
 
   const FILTER_CHIPS = useMemo<FilterChip[]>(() => [
@@ -106,7 +107,7 @@ export default function AllMoviesScreen() {
   const styles = useMemo(() => StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: colors.surface,
+      backgroundColor: wallpaperActive ? 'transparent' : colors.surface,
     },
     centered: {
       justifyContent: 'center',
@@ -207,7 +208,7 @@ export default function AllMoviesScreen() {
       textAlign: 'center',
       lineHeight: 20,
     },
-  }), [colors])
+  }), [colors, wallpaperActive])
 
   // ── Derive counts per filter ──
 

@@ -26,6 +26,7 @@ import {
 import { useWatchNightRoom, type SwipeCandidate } from '@/hooks/useWatchNightRoom'
 import { useKeyboardOverlap } from '@/hooks/useKeyboardOverlap'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 
 function makeRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -38,6 +39,7 @@ function makeRoomCode() {
 
 export default function WatchNightScreen() {
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const { user } = useAuth()
   const insets = useSafeAreaInsets()
   const { animatedPaddingStyle, onLayout } = useKeyboardOverlap(true)
@@ -204,7 +206,7 @@ export default function WatchNightScreen() {
   return (
     <Animated.View
       onLayout={onLayout}
-      style={[styles.container, { backgroundColor: colors.background }, animatedPaddingStyle]}
+      style={[styles.container, { backgroundColor: wallpaperActive ? 'transparent' : colors.background }, animatedPaddingStyle]}
     >
       <Stack.Screen options={{ headerShown: false }} />
 

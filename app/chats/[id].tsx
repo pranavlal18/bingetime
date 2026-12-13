@@ -42,11 +42,13 @@ import {
 } from '@/lib/queries/chats'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
 import type { ChatMediaAttachment, ChatMessageView } from '@/types'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 
 export default function ChatThreadScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const threadId = id ?? ''
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const { user } = useAuth()
   const insets = useSafeAreaInsets()
 
@@ -227,7 +229,7 @@ export default function ChatThreadScreen() {
   return (
     <Animated.View
       onLayout={onLayout}
-      style={[styles.container, { backgroundColor: colors.background }, animatedPaddingStyle]}
+      style={[styles.container, { backgroundColor: wallpaperActive ? 'transparent' : colors.background }, animatedPaddingStyle]}
     >
       <Stack.Screen options={{ headerShown: false }} />
 

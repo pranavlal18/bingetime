@@ -18,6 +18,7 @@ import ErrorState from '@/components/ui/ErrorState'
 import { typography, spacing, borderRadius } from '@/theme'
 import { useTheme } from '@/contexts/ThemeContext'
 import { useAuth } from '@/contexts/AuthContext'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 
 const PORTRAIT_W = 112
 const PORTRAIT_H = 168
@@ -40,6 +41,7 @@ export default function PersonDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const insets = useSafeAreaInsets()
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const [bioExpanded, setBioExpanded] = useState(false)
 
   const personId = useMemo(() => {
@@ -130,7 +132,7 @@ export default function PersonDetailScreen() {
       StyleSheet.create({
         container: {
           flex: 1,
-          backgroundColor: colors.surface,
+          backgroundColor: wallpaperActive ? 'transparent' : colors.surface,
         },
         centered: {
           flex: 1,
@@ -309,7 +311,7 @@ export default function PersonDetailScreen() {
           paddingHorizontal: spacing.marginMobile,
         },
       }),
-    [colors, insets.top]
+    [colors, wallpaperActive, insets.top]
   )
 
   if (isLoading) {
