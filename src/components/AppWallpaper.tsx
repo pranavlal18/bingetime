@@ -35,7 +35,17 @@ export default memo(function AppWallpaper() {
         }}
       />
       {wallpaper.blur > 0 && (
-        <BlurView intensity={wallpaper.blur} tint="dark" style={StyleSheet.absoluteFill} />
+        // blurMethod is REQUIRED on Android: expo-blur defaults to 'none',
+        // which renders a translucent dim view with no actual blur. The
+        // dimezisBlurView method performs real backdrop blur on all
+        // Android versions (the Sdk31Plus variant falls back to dim <31).
+        <BlurView
+          intensity={wallpaper.blur}
+          tint="dark"
+          blurMethod="dimezisBlurView"
+          blurReductionFactor={2}
+          style={StyleSheet.absoluteFill}
+        />
       )}
       <View
         style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: wallpaper.dim }]}

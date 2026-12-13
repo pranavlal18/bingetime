@@ -30,7 +30,15 @@ export default memo(function WallpaperSetupModal({ sourceUri, initialBlur = 25, 
       <View style={StyleSheet.absoluteFill}>
         {/* Live wallpaper preview */}
         <Image source={{ uri: sourceUri }} style={StyleSheet.absoluteFill} contentFit="cover" />
-        {blur > 0 && <BlurView intensity={blur} tint="dark" style={StyleSheet.absoluteFill} />}
+        {blur > 0 && (
+          <BlurView
+            intensity={blur}
+            tint="dark"
+            blurMethod="dimezisBlurView"
+            blurReductionFactor={2}
+            style={StyleSheet.absoluteFill}
+          />
+        )}
         <View style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: dim }]} />
 
         {/* Faux app UI sample — shows readability under the wallpaper */}

@@ -13,6 +13,7 @@ import {
   Image as RNImage,
 } from 'react-native'
 import { Image } from 'expo-image'
+import { BlurView } from 'expo-blur'
 import { LinearGradient } from 'expo-linear-gradient'
 import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
@@ -889,11 +890,20 @@ export default function ProfileScreen() {
               <RNImage
                 key={i}
                 source={{ uri: getImageUrl(p, 'w185')! }}
-                blurRadius={18}
                 resizeMode="cover"
                 style={{ flex: 1, height: '100%', opacity: 0.55, transform: [{ scale: 1.25 }] }}
               />
             ))}
+            {/* Real blur layer: RN Image blurRadius is unreliable on Android
+                (posters rendered sharp-but-dimmed). expo-blur needs the
+                dimezis method opted in explicitly on Android. */}
+            <BlurView
+              intensity={40}
+              tint="dark"
+              blurMethod="dimezisBlurView"
+              blurReductionFactor={2}
+              style={StyleSheet.absoluteFill}
+            />
             {/* Dissolves the backdrop into the solid screen background well
                 before the Friends / Lists row — no hard horizontal seam. */}
             <LinearGradient
