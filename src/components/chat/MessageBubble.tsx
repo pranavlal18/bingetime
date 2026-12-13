@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { Image } from 'expo-image'
 import { Ionicons } from '@expo/vector-icons'
@@ -233,7 +233,27 @@ export const MessageBubble = memo(function MessageBubble({
     onToggleReaction(message.id, QUICK_REACTION_EMOJI)
   }, [onToggleReaction, message.id])
 
-  const composedGesture = useMemo(() => {
+  // Double-tap quick reaction is detected in JS on the outer bubble press.
+  // (Previously an RNGH Gesture.Tap(numberOfTaps: 2) wrapped the whole
+  // bubble via Gesture.Race — its recognizer intercepts every touch while
+  // waiting for a second tap, which cancelled ALL inner Pressable handlers:
+  // spoiler reveal, ⋯ menu, media card, and reply quote were all dead.)
+  const lastBubbleTapRef = useRef(0)
+  const lastLongPressAtRef = useRef(0)
+  const handleBubblePress = useCallback(() => {
+    if (isEpisodeLocked || isFailed || isSending) return
+    const now = Date.now()
+    // Release after a long-press (menu open) must not count as a tap.
+    if (now - lastLongPressAtRef.current < 400) return
+    if (now - lastBubbleTapRef.current < 280) {
+      lastBubbleTapRef.current = 0
+      fireQuickReaction()
+    } else {
+      lastBubbleTapRef.current = now
+    }
+  }, [isEpisodeLocked, isFailed, isSending, fireQuickReaction])
+
+  const swipeGesture = useMemo(() => {
     const pan = Gesture.Pan()
       .enabled(Boolean(onSwipeReply) && !isFailed && !isSending)
       .activeOffsetX(isMine ? [-999, -12] : [12, 999])
@@ -266,27 +286,15 @@ export const MessageBubble = memo(function MessageBubble({
         translateX.value = withSpring(0, { damping: 20, stiffness: 280 })
       })
 
-    const doubleTap = Gesture.Tap()
-      .numberOfTaps(2)
-      .maxDuration(260)
-      .maxDelay(220)
-      .enabled(!isEpisodeLocked && !isFailed && !isSending)
-      .onEnd((_e, success) => {
-        if (!success) return
-        runOnJS(fireQuickReaction)()
-      })
-
-    return Gesture.Race(pan, doubleTap)
+    return pan
   }, [
     onSwipeReply,
     isFailed,
     isSending,
     isMine,
-    isEpisodeLocked,
     translateX,
     hasTriggeredSwipe,
     fireSwipeReply,
-    fireQuickReaction,
   ])
 
   const rowAnimStyle = useAnimatedStyle(() => ({
@@ -340,7 +348,7 @@ export const MessageBubble = memo(function MessageBubble({
         </Animated.View>
       )}
 
-      <GestureDetector gesture={composedGesture}>
+      <GestureDetector gesture={swipeGesture}>
         <Animated.View
           style={[
             styles.wrap,
@@ -350,8 +358,10 @@ export const MessageBubble = memo(function MessageBubble({
           ]}
         >
           <Pressable
+            onPress={handleBubblePress}
             onLongPress={() => {
               if (isSending) return
+              lastLongPressAtRef.current = Date.now()
               hapticLight()
               onLongPress(message)
             }}
