@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { Platform } from 'react-native'
 import { mmkvAsyncStorage, mmkvLocalSync } from '@/lib/mmkv'
-import type { AppSettings, ViewMode, ThemeKey, AppIconKey } from '@/types'
+import type { AppSettings, ViewMode, ThemeKey, AppIconKey, WallpaperSettings } from '@/types'
 
 interface AppState extends AppSettings {
   setShowsViewMode: (mode: ViewMode) => void
@@ -23,6 +23,10 @@ interface AppState extends AppSettings {
   setOnboardingPending: (pending: boolean) => void
   wrappedPromptYear: number | null
   setWrappedPromptYear: (year: number | null) => void
+  setCustomAvatarUri: (uri: string | null) => void
+  setWallpaper: (wp: WallpaperSettings) => void
+  updateWallpaper: (partial: Partial<WallpaperSettings>) => void
+  removeWallpaper: () => void
 }
 
 export const useAppStore = create<AppState>()(
@@ -40,6 +44,8 @@ export const useAppStore = create<AppState>()(
       hasRunReleaseDateSync: false,
       onboardingPending: false,
       wrappedPromptYear: null,
+      customAvatarUri: null,
+      wallpaper: null,
 
       setShowsViewMode: (mode) => set({ showsViewMode: mode }),
       setMoviesViewMode: (mode) => set({ moviesViewMode: mode }),
@@ -52,6 +58,11 @@ export const useAppStore = create<AppState>()(
       setHasRunReleaseDateSync: (done) => set({ hasRunReleaseDateSync: done }),
       setOnboardingPending: (pending) => set({ onboardingPending: pending }),
       setWrappedPromptYear: (year) => set({ wrappedPromptYear: year }),
+      setCustomAvatarUri: (uri) => set({ customAvatarUri: uri }),
+      setWallpaper: (wp) => set({ wallpaper: wp }),
+      updateWallpaper: (partial) =>
+        set((s) => (s.wallpaper ? { wallpaper: { ...s.wallpaper, ...partial } } : {})),
+      removeWallpaper: () => set({ wallpaper: null }),
     }),
     {
       name: 'bingetime-settings',
@@ -64,3 +75,6 @@ export const useAppStore = create<AppState>()(
     }
   )
 )
+
+// Enabled-wallpaper selector - safe to call anywhere, returns false when unset
+export const selectWallpaperActive = (s: AppState) => !!s.wallpaper?.enabled

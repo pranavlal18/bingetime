@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Stack } from 'expo-router'
+import { useEffect, useState, useMemo } from 'react'
+import { Stack, ThemeProvider as NavigationThemeProvider, DarkTheme } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
@@ -20,7 +20,8 @@ import { useAuth, AuthProvider } from '@/contexts/AuthContext'
 import { KeyboardProvider } from '@/contexts/KeyboardContext'
 import { PortalHost, PortalProvider } from '@/contexts/PortalContext'
 import { ThemeProvider, useTheme } from '@/contexts/ThemeContext'
-import { useAppStore } from '@/stores/appStore'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
+import AppWallpaper from '@/components/AppWallpaper'
 import * as SystemUI from 'expo-system-ui'
 import { useSegments, useRouter } from 'expo-router'
 import { useNotificationScheduler } from '@/hooks/useNotificationScheduler'
@@ -58,6 +59,25 @@ function InnerLayout() {
   const { themeKey, colors } = useTheme()
   const isLightTheme = themeKey === 'luminescent'
   const onboardingPending = useAppStore((s) => s.onboardingPending)
+  const wallpaperActive = useAppStore(selectWallpaperActive)
+
+  // Navigation container theme — React Navigation's default is LIGHT, whose
+  // near-white scene background bleeds through any transparent root (wallpaper
+  // active). Pin card/background/text to app tokens; background goes transparent
+  // when the wallpaper is active so the pinned photo shows through tabs too.
+  const navTheme = useMemo(
+    () => ({
+      ...DarkTheme,
+      colors: {
+        ...DarkTheme.colors,
+        background: wallpaperActive ? 'transparent' : colors.background,
+        card: colors.surfaceContainer,
+        text: colors.onSurface,
+        border: colors.outlineVariant,
+      },
+    }),
+    [wallpaperActive, colors]
+  )
 
   // Paint the native window background with the theme color so OS-level surfaces
   // never flash white during screen transitions (especially Android back-nav).
@@ -221,8 +241,11 @@ function InnerLayout() {
   if (__DEV__) console.log('✅ [InnerLayout] Rendering Stack:', { user: user?.email ?? null, segments: segments[0] })
 
   return (
-    <GestureHandlerRootView style={styles.root}>
-      <PersistQueryClientProvider
+    <NavigationThemeProvider value={navTheme}>
+      <GestureHandlerRootView style={styles.root}>
+        {/* Pinned wallpaper - behind everything, only rendered when the user set one */}
+        <AppWallpaper />
+        <PersistQueryClientProvider
         client={queryClient}
         persistOptions={{
           persister: mmkvPersister,
@@ -258,7 +281,7 @@ function InnerLayout() {
           screenOptions={{
             headerShown: false,
             // Theme-colored scene container — prevents white flash during slide transitions
-            contentStyle: { backgroundColor: colors.background },
+            contentStyle: { backgroundColor: wallpaperActive ? 'transparent' : colors.background },
           }}
         >
           <Stack.Screen name="(auth)" />
@@ -364,7 +387,8 @@ function InnerLayout() {
         <Toast />
         {user && segments[0] === '(tabs)' ? <WrappedPrompt /> : null}
       </PersistQueryClientProvider>
-    </GestureHandlerRootView>
+      </GestureHandlerRootView>
+    </NavigationThemeProvider>
   )
 }
 

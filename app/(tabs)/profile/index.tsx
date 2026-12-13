@@ -16,7 +16,10 @@ import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
 import { hapticLight } from '@/utils/haptics'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useAppStore } from '@/stores/appStore'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
+import * as ImagePicker from 'expo-image-picker'
+import AvatarCropModal from '@/components/AvatarCropModal'
+import { deleteCustomizationFile } from '@/lib/customization'
 import { useAuth } from '@/contexts/AuthContext'
 import { getImageUrl } from '@/lib/tmdb'
 import { useShows, useContinueWatching, useTitleCredits } from '@/lib/queries/shows'
@@ -545,8 +548,13 @@ const StatsPreviewCards = memo(function StatsPreviewCards({
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets()
   const displayName = useAppStore((s) => s.displayName)
+  const customAvatarUri = useAppStore((s) => s.customAvatarUri)
+  const setCustomAvatarUri = useAppStore((s) => s.setCustomAvatarUri)
+  const [avatarSource, setAvatarSource] = useState<string | null>(null)
+  const [customFailed, setCustomFailed] = useState(false)
 
   const { colors } = useTheme()
+  const wallpaperActive = useAppStore(selectWallpaperActive)
 
   const { user, loading: authLoading } = useAuth()
 
@@ -578,7 +586,11 @@ export default function ProfileScreen() {
   const sourceMediaType: 'tv' | 'movie' = (isMovieMoreRecent || (!topShow && topMovie)) ? 'movie' : 'tv'
   const sourceTmdbId = activeItem?.tmdb_id ?? null
 
-  const { data: credits } = useTitleCredits(sourceTmdbId, sourceMediaType)
+  // With a custom pfp set, the cast-derivation fetch is skipped entirely —
+  // no point hitting TMDb for an avatar we never show.
+  const { data: credits } = useTitleCredits(sourceTmdbId, sourceMediaType, {
+    enabled: !customAvatarUri,
+  })
   const { data: favoriteMovies } = useFavoriteMovies()
 
   // Derived sections — all shows in library and watched movies
@@ -597,8 +609,8 @@ export default function ProfileScreen() {
     return movies.filter((m) => m.watched)
   }, [movies])
 
-  // Avatar = a RANDOM cast member's headshot (not the lead, not the poster)
-// Avatar = the lead actor's headshot (not the poster, not the lead)
+  // Avatar rendering order: custom pfp (user-set) → cast headshot → initials.
+  // The custom path is render-only: it never touches the cast-derivation code.
   const pfpCast = useMemo(() => {
     const cast = credits?.cast ?? []
     // Find the first cast member with a profile photo (lead actor)
@@ -608,13 +620,26 @@ export default function ProfileScreen() {
 
   const isLoading_ = statsLoading || showsLoading || moviesLoading || authLoading
 
+  // Launch the gallery picker for a custom pfp (crop happens in AvatarCropModal)
+  const handleChangeAvatar = useCallback(async () => {
+    hapticLight()
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: false,
+      quality: 0.8,
+    })
+    if (result.canceled) return
+    const uri = result.assets?.[0]?.uri
+    if (uri) setAvatarSource(uri)
+  }, [])
+
   // Dynamic styles that depend on theme
   const styles = useMemo(
     () =>
       StyleSheet.create({
         container: {
           flex: 1,
-          backgroundColor: colors.background,
+          backgroundColor: wallpaperActive ? 'transparent' : colors.background,
         },
         centered: {
           justifyContent: 'center',
@@ -737,7 +762,7 @@ export default function ProfileScreen() {
           flex: 1,
         },
       }),
-    [colors]
+    [colors, wallpaperActive]
   )
 
   // ── Loading skeleton ──
@@ -826,9 +851,22 @@ export default function ProfileScreen() {
           >
             <Ionicons name="settings-outline" size={24} color={colors.onSurface} />
           </Pressable>
-          <View style={styles.avatarRing}>
+          <Pressable
+            style={styles.avatarRing}
+            onPress={handleChangeAvatar}
+            accessibilityRole="button"
+            accessibilityLabel="Change profile picture"
+          >
             <View style={styles.avatarContainer}>
-              {pfpCast.length > 0 ? (
+              {customAvatarUri && !customFailed ? (
+                <Image
+                  source={{ uri: customAvatarUri }}
+                  style={{ width: '100%', height: '100%' }}
+                  contentFit="cover"
+                  cachePolicy="disk"
+                  onError={() => setCustomFailed(true)}
+                />
+              ) : pfpCast.length > 0 ? (
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', width: '100%', height: '100%' }}>
                   {pfpCast.map((p, i) => (
                     <Image
@@ -852,7 +890,24 @@ export default function ProfileScreen() {
                 </Text>
               )}
             </View>
-          </View>
+            {/* Pencil badge — tap affordance for the custom pfp */}
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                bottom: 2,
+                right: 2,
+                width: 30,
+                height: 30,
+                borderRadius: 15,
+                backgroundColor: colors.primary,
+                justifyContent: 'center',
+                alignItems: 'center',
+              }}
+            >
+              <Ionicons name="pencil" size={14} color="#15121b" />
+            </View>
+          </Pressable>
           <Text style={styles.userName}>
             {displayName || myProfile?.display_name || user?.email?.split('@')[0] || 'Alex Thorne'}
           </Text>
@@ -1183,6 +1238,19 @@ export default function ProfileScreen() {
           </View>
         )}
       </ScrollView>
+      {avatarSource && (
+        <AvatarCropModal
+          sourceUri={avatarSource}
+          onCancel={() => setAvatarSource(null)}
+          onDone={async (uri) => {
+            const old = customAvatarUri
+            if (old) await deleteCustomizationFile(old)
+            setCustomAvatarUri(uri)
+            setCustomFailed(false)
+            setAvatarSource(null)
+          }}
+        />
+      )}
     </View>
   )
 }
