@@ -44,7 +44,14 @@ export function useKeyboardOverlap(enabled = true, minPaddingBottom = 0) {
       return
     }
 
-    const currentMetrics = Keyboard.metrics()
+    // Keyboard.metrics() is native-only (absent in react-native-web, where
+    // calling it throws) and keyboard events never fire there — on web the
+    // overlap simply stays at minPaddingBottom.
+    if (Platform.OS === 'web') {
+      return
+    }
+
+    const currentMetrics = typeof Keyboard.metrics === 'function' ? Keyboard.metrics() : null
     const initialH = currentMetrics?.height ?? 0
     if (initialH > 0) {
       setRnKeyboardHeight(initialH)

@@ -13,7 +13,6 @@ import {
   TextInput,
   ScrollView,
   Alert,
-  Platform,
 } from 'react-native'
 import { useRouter, Stack } from 'expo-router'
 import Animated from 'react-native-reanimated'
@@ -870,10 +869,8 @@ export default function SettingsPage() {
           />
         </View>
 
-        {/* ── Account ── */}
         {/* ── Personalization ── */}
-        {Platform.OS !== 'web' && (
-          <>
+        <>
             <Text style={styles.sectionLabel}>Personalization</Text>
             <View style={styles.card}>
               {/* Profile picture (custom pfp) */}
@@ -1010,8 +1007,7 @@ export default function SettingsPage() {
                 </>
               )}
             </View>
-          </>
-        )}
+        </>
 
         <Text style={styles.sectionLabel}>Account</Text>
         <View style={styles.card}>

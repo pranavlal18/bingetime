@@ -16,7 +16,6 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { captureRef } from 'react-native-view-shot'
 import * as Sharing from 'expo-sharing'
-import { Asset, requestPermissionsAsync } from 'expo-media-library'
 import type { WrappedStats } from '@/lib/queries/wrapped'
 import type { PersonaResult, SlideKind } from '@/lib/wrapped/logic'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
@@ -35,6 +34,19 @@ interface WrappedShareModalProps {
 interface StatusMessage {
   kind: 'success' | 'error' | 'info'
   text: string
+}
+
+// Imported lazily on purpose: expo-media-library's root entry statically pulls
+// the native-only ExpoMediaLibraryNext module, which throws on web at module
+// load. Expo Router validates the whole route tree in dev, so a top-level
+// import crashes the web app even though saving is native-only.
+type MediaLibraryModule = typeof import('expo-media-library')
+let mediaLibraryCache: MediaLibraryModule | null = null
+function getMediaLibrary(): MediaLibraryModule {
+  if (!mediaLibraryCache) {
+    mediaLibraryCache = require('expo-media-library') as MediaLibraryModule
+  }
+  return mediaLibraryCache
 }
 
 export function WrappedShareModal({
@@ -146,6 +158,7 @@ export function WrappedShareModal({
         setStatus({ kind: 'success', text: 'Story image downloaded' })
         return
       }
+      const { requestPermissionsAsync, Asset } = getMediaLibrary()
       const perm = await requestPermissionsAsync(true, ['photo'])
       if (!perm.granted) {
         setStatus({
