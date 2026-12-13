@@ -131,8 +131,13 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       projectId: '4dc857f1-241b-49eb-93ad-3966ee5eb459',
     },
   },
+  // Fingerprint runtime: hashes only native-affecting inputs (plugins,
+  // native deps, native config). JS-only changes and version/versionCode
+  // bumps do NOT move the runtime, so OTAs stay deliverable across releases;
+  // a native change moves it automatically and withholds incompatible OTAs.
+  // (Replaces policy 'appVersion', which orphaned every OTA on each bump.)
   runtimeVersion: {
-    policy: 'appVersion',
+    policy: 'fingerprint',
   },
   updates: {
     url: 'https://u.expo.dev/4dc857f1-241b-49eb-93ad-3966ee5eb459',

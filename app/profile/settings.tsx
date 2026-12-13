@@ -1073,7 +1073,7 @@ export default function SettingsPage() {
         <View style={styles.footer}>
           <Text style={styles.footerText}>BingeTime</Text>
           <Text style={styles.footerVersion}>
-            v{Constants.expoConfig?.version ?? '1.3.1'} · {Updates.isEmbeddedLaunch ? 'embedded bundle' : `OTA ${(Updates.updateId ?? '').slice(0, 8)}`}
+            v{Constants.expoConfig?.version ?? '1.3.1'} · {Updates.isEmbeddedLaunch ? 'embedded bundle' : `OTA ${(Updates.updateId ?? '').slice(0, 8)}`} · rt {(Updates.runtimeVersion ?? 'none').slice(0, 12)}
           </Text>
         </View>
       </ScrollView>
