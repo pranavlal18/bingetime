@@ -1,6 +1,6 @@
 // ─── ShowCard — poster image + progress bar ───
 
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import {
   View,
   Text,
@@ -30,7 +30,7 @@ interface ShowCardProps {
   isNewSeason?: boolean
 }
 
-export default function ShowCard({ show, isNewSeason = false }: ShowCardProps) {
+const ShowCard = memo(function ShowCard({ show, isNewSeason = false }: ShowCardProps) {
   const { colors } = useTheme()
   const queryClient = useQueryClient()
 
@@ -143,6 +143,7 @@ export default function ShowCard({ show, isNewSeason = false }: ShowCardProps) {
           style={styles.poster}
           contentFit="cover"
           cachePolicy="memory-disk"
+          transition={200}
         />
       ) : (
         <View style={styles.posterPlaceholder}>
@@ -209,5 +210,7 @@ export default function ShowCard({ show, isNewSeason = false }: ShowCardProps) {
       )}
     </Pressable>
   )
-}
+})
+
+export default ShowCard
 

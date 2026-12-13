@@ -1,6 +1,7 @@
 // ─── Discover Tab — Always-visible search + recent searches + filter chips ───
+// Optimized: FlashList props, refs for extraData, extracted header/footer
 
-import { useState, useCallback, useEffect, useRef, useMemo } from 'react'
+import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react'
 import {
   View,
   Text,
@@ -17,6 +18,7 @@ import { FlashList } from '@shopify/flash-list'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { useFocusEffect } from 'expo-router'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   useTrending,
   useSearch,
@@ -33,6 +35,7 @@ import FilterChips from '@/components/discover/FilterChips'
 import RecentSearchesRow from '@/components/discover/RecentSearchesRow'
 import { Image } from 'expo-image'
 import { getImageUrl } from '@/lib/tmdb'
+import { prefetchTitleDetails } from '@/lib/queries/prefetch'
 import { useFriendsSocialFeed, useFriendsTitleCounts } from '@/lib/queries/friends'
 import { useSearchStore } from '@/stores/searchStore'
 import { useTheme } from '@/contexts/ThemeContext'
@@ -43,11 +46,247 @@ import { hapticLight } from '@/utils/haptics'
 import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 
 const SCREEN_WIDTH = Dimensions.get('window').width
+const DISCOVER_ESTIMATED_ITEM_SIZE = 125
+
+// ── Extracted Memoized Header Component ──
+
+function DiscoverListHeader({
+  isSearching,
+  recents,
+  genreChips,
+  filter,
+  onFilterChange,
+  onSelectRecent,
+  onRemoveRecent,
+  onClearAllRecents,
+  colors,
+}: {
+  isSearching: boolean
+  recents: string[]
+  genreChips: React.ReactNode | null
+  filter: MediaFilter
+  onFilterChange: (filter: MediaFilter) => void
+  onSelectRecent: (q: string) => void
+  onRemoveRecent: (q: string) => void
+  onClearAllRecents: () => void
+  colors: ReturnType<typeof import('@/contexts/ThemeContext').useTheme>['colors']
+}) {
+  if (!isSearching && recents.length > 0) {
+    return (
+      <>
+        {genreChips}
+        <RecentSearchesRow
+          recents={recents}
+          onSelect={onSelectRecent}
+          onRemove={onRemoveRecent}
+          onClearAll={onClearAllRecents}
+        />
+      </>
+    )
+  }
+  if (isSearching) {
+    return <FilterChips value={filter} onChange={onFilterChange} />
+  }
+  return genreChips
+}
+
+// Custom comparison to prevent unnecessary re-renders
+const areHeaderPropsEqual = (prev: React.ComponentProps<typeof DiscoverListHeader>, next: React.ComponentProps<typeof DiscoverListHeader>) => {
+  return (
+    prev.isSearching === next.isSearching &&
+    prev.recents === next.recents &&
+    prev.genreChips === next.genreChips &&
+    prev.filter === next.filter &&
+    prev.colors === next.colors
+  )
+}
+
+const MemoizedDiscoverListHeader = React.memo(DiscoverListHeader, areHeaderPropsEqual)
+
+// ── Extracted Memoized Footer Component ──
+
+function DiscoverListFooter({
+  trendingForYou,
+  recommended,
+  handleAdd,
+  handleRemove,
+  addingIds,
+  removingIds,
+  localLibrary,
+  friendsFeed,
+  colors,
+  queryClient,
+}: {
+  trendingForYou: DiscoverResult[]
+  recommended: DiscoverResult[]
+  handleAdd: (item: DiscoverResult) => void
+  handleRemove: (item: DiscoverResult) => void
+  addingIds: Set<number>
+  removingIds: Set<number>
+  localLibrary: Map<number, 'added' | 'removed'>
+  friendsFeed: ReturnType<typeof useFriendsSocialFeed>['data']
+  colors: ReturnType<typeof import('@/contexts/ThemeContext').useTheme>['colors']
+  queryClient: ReturnType<typeof import('@tanstack/react-query').useQueryClient>
+}) {
+  return (
+    <>
+      {/* Watch Night Quick Card */}
+      <Pressable
+        onPress={() => {
+          hapticLight()
+          router.push('/watch-night' as any)
+        }}
+        style={{
+          marginHorizontal: spacing.marginMobile,
+          marginBottom: 18,
+          padding: 14,
+          borderRadius: 16,
+          backgroundColor: colors.surfaceContainer,
+          borderWidth: 1,
+          borderColor: 'rgba(255,255,255,0.06)',
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 12,
+        }}
+      >
+        <View
+          style={{
+            width: 42,
+            height: 42,
+            borderRadius: 12,
+            backgroundColor: colors.primary,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Ionicons name="flame-outline" size={22} color={colors.onPrimary} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontFamily: 'Inter', fontSize: 15, fontWeight: '700', color: colors.onSurface }}>
+            Watch Night
+          </Text>
+          <Text style={{ fontFamily: 'Inter', fontSize: 12, color: colors.onSurfaceVariant, marginTop: 2 }}>
+            Find watchlist overlap or live-swipe with friends
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={colors.outlineVariant} />
+      </Pressable>
+
+      {/* From Friends Shelf */}
+      {friendsFeed && friendsFeed.length > 0 && (
+        <View style={{ marginBottom: 20 }}>
+          <Text
+            style={{
+              fontFamily: 'Inter',
+              fontSize: 15,
+              fontWeight: '700',
+              color: colors.onSurface,
+              paddingHorizontal: spacing.marginMobile,
+              marginBottom: 10,
+            }}
+          >
+            From Friends
+          </Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ paddingHorizontal: spacing.marginMobile, gap: 12 }}
+          >
+            {friendsFeed.map((ev, idx) => {
+              const uri = getImageUrl(ev.poster_path, 'w185')
+              return (
+                <Pressable
+                  key={`${ev.friend_id}-${ev.media_type}-${ev.tmdb_id}-${idx}`}
+                  onPress={() => {
+                    hapticLight()
+                    if (!ev.tmdb_id) return
+                    prefetchTitleDetails(
+                      ev.media_type === 'show' ? 'tv' : 'movie',
+                      ev.tmdb_id,
+                      queryClient
+                    )
+                    router.push({
+                      pathname: ev.media_type === 'show' ? '/show/[id]' : '/movie/[id]',
+                      params: {
+                        id: String(ev.tmdb_id),
+                        title: ev.title,
+                        poster: ev.poster_path ?? '',
+                      },
+                    } as any)
+                  }}
+                  style={{ width: 100 }}
+                >
+                  <View
+                    style={{
+                      width: 100,
+                      height: 150,
+                      borderRadius: 12,
+                      overflow: 'hidden',
+                      backgroundColor: colors.surfaceContainer,
+                    }}
+                  >
+                    {uri ? (
+                      <Image source={{ uri }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
+                    ) : null}
+                  </View>
+                  <Text
+                    style={{ fontFamily: 'Inter', fontSize: 12, fontWeight: '600', color: colors.onSurface, marginTop: 6 }}
+                    numberOfLines={1}
+                  >
+                    {ev.title}
+                  </Text>
+                  <Text
+                    style={{ fontFamily: 'Inter', fontSize: 11, color: colors.primary }}
+                    numberOfLines={1}
+                  >
+                    @{ev.username} ★
+                  </Text>
+                </Pressable>
+              )
+            })}
+          </ScrollView>
+        </View>
+      )}
+
+      <TrendingSection
+        data={trendingForYou}
+        onAdd={handleAdd}
+        onRemove={handleRemove}
+        addingIds={addingIds}
+        removingIds={removingIds}
+        localLibrary={localLibrary}
+      />
+      <RecommendedSection
+        data={recommended}
+        onAdd={handleAdd}
+        onRemove={handleRemove}
+        addingIds={addingIds}
+        removingIds={removingIds}
+        localLibrary={localLibrary}
+      />
+      <View style={{ height: 32 }} />
+    </>
+  )
+}
+
+const areFooterPropsEqual = (prev: React.ComponentProps<typeof DiscoverListFooter>, next: React.ComponentProps<typeof DiscoverListFooter>) => {
+  return (
+    prev.trendingForYou === next.trendingForYou &&
+    prev.recommended === next.recommended &&
+    prev.addingIds === next.addingIds &&
+    prev.removingIds === next.removingIds &&
+    prev.friendsFeed === next.friendsFeed &&
+    prev.colors === next.colors
+  )
+}
+
+const MemoizedDiscoverListFooter = React.memo(DiscoverListFooter, areFooterPropsEqual)
 
 // ── Main Screen ──
 
 export default function DiscoverScreen() {
   const insets = useSafeAreaInsets()
+  const queryClient = useQueryClient()
   const [searchText, setSearchText] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [filter, setFilter] = useState<MediaFilter>('all')
@@ -79,7 +318,6 @@ export default function DiscoverScreen() {
   const { data: trending, isLoading: trendingLoading, isRefetching, refetch } = useTrending('all')
 
   // Refetch trending when navigating back to this tab
-  // Clear local library tracking so previously-added items disappear
   useFocusEffect(
     useCallback(() => {
       localLibraryRef.current = new Map()
@@ -105,7 +343,6 @@ export default function DiscoverScreen() {
   }, [isSearching, searchLoading, searchResults, debouncedQuery, addRecent])
 
   // Filter trending list to exclude items already in the library
-  // (Unless they were added or removed in the current session)
   const filteredTrending = useMemo(() => {
     if (!trending) return []
     return trending.filter((item) => {
@@ -175,36 +412,13 @@ export default function DiscoverScreen() {
     [removeMutation]
   )
 
-  // ── Search results render ──
-
+  // ── Refs for stable renderItem (replaces extraData) ──
   const addingRef = useRef(addingIds)
   addingRef.current = addingIds
   const removingRef = useRef(removingIds)
   removingRef.current = removingIds
 
-  const renderSearchItem = useCallback(
-    ({ item }: { item: DiscoverResult }) => {
-      const localStatus = localLibraryRef.current.get(item.tmdbId)
-      const effectiveInLibrary = localStatus === 'added' || (localStatus !== 'removed' && item.inLibrary)
-
-      const countKey = `${item.mediaType === 'tv' ? 'show' : 'movie'}-${item.tmdbId}`
-      return (
-        <DiscoverCard
-          item={item}
-          onAdd={handleAdd}
-          onRemove={handleRemove}
-          isAdding={addingRef.current.has(item.tmdbId)}
-          isRemoving={removingRef.current.has(item.tmdbId)}
-          isInLibrary={effectiveInLibrary}
-          friendCount={friendsTitleCounts?.get(countKey)}
-        />
-      )
-    },
-    [handleAdd, handleRemove, friendsTitleCounts]
-  )
-
-  const searchKeyExtractor = useCallback((item: DiscoverResult) => item.tmdbId.toString(), [])
-
+  // ── Stable genreChips (moved out of listHeaderElement useMemo) ──
   const genreChips = useMemo(() => {
     if (isSearching) return null
     const genres = genreData?.genres ?? []
@@ -254,165 +468,41 @@ export default function DiscoverScreen() {
     )
   }, [isSearching, genreData, colors])
 
-  const listHeaderElement = useMemo(() => {
-    if (!isSearching && recents.length > 0) {
+  // ── Stable renderItem (reads from refs, no extraData needed) ──
+  const renderSearchItem = useCallback(
+    ({ item }: { item: DiscoverResult }) => {
+      const localStatus = localLibraryRef.current.get(item.tmdbId)
+      const effectiveInLibrary = localStatus === 'added' || (localStatus !== 'removed' && item.inLibrary)
+
+      const countKey = `${item.mediaType === 'tv' ? 'show' : 'movie'}-${item.tmdbId}`
       return (
-        <>
-          {genreChips}
-          <RecentSearchesRow
-            recents={recents}
-            onSelect={(q) => setSearchText(q)}
-            onRemove={removeRecent}
-            onClearAll={clearAllRecents}
-          />
-        </>
+        <DiscoverCard
+          item={item}
+          onAdd={handleAdd}
+          onRemove={handleRemove}
+          isAdding={addingRef.current.has(item.tmdbId)}
+          isRemoving={removingRef.current.has(item.tmdbId)}
+          isInLibrary={effectiveInLibrary}
+          friendCount={friendsTitleCounts?.get(countKey)}
+        />
       )
-    }
-    if (isSearching) {
-      return <FilterChips value={filter} onChange={setFilter} />
-    }
-    return genreChips
-  }, [isSearching, recents, removeRecent, clearAllRecents, filter, genreChips])
+    },
+    [handleAdd, handleRemove, friendsTitleCounts]
+  )
 
-  const listFooterElement = useMemo(() => {
-    if (isSearching) return null
-    return (
-      <>
-        {/* Watch Night Quick Card */}
-        <Pressable
-          onPress={() => {
-            hapticLight()
-            router.push('/watch-night' as any)
-          }}
-          style={{
-            marginHorizontal: spacing.marginMobile,
-            marginBottom: 18,
-            padding: 14,
-            borderRadius: 16,
-            backgroundColor: colors.surfaceContainer,
-            borderWidth: 1,
-            borderColor: 'rgba(255,255,255,0.06)',
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 12,
-          }}
-        >
-          <View
-            style={{
-              width: 42,
-              height: 42,
-              borderRadius: 12,
-              backgroundColor: colors.primary,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Ionicons name="flame-outline" size={22} color={colors.onPrimary} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontFamily: 'Inter', fontSize: 15, fontWeight: '700', color: colors.onSurface }}>
-              Watch Night
-            </Text>
-            <Text style={{ fontFamily: 'Inter', fontSize: 12, color: colors.onSurfaceVariant, marginTop: 2 }}>
-              Find watchlist overlap or live-swipe with friends
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.outlineVariant} />
-        </Pressable>
+  const searchKeyExtractor = useCallback((item: DiscoverResult) => item.tmdbId.toString(), [])
 
-        {/* From Friends Shelf */}
-        {friendsFeed && friendsFeed.length > 0 && (
-          <View style={{ marginBottom: 20 }}>
-            <Text
-              style={{
-                fontFamily: 'Inter',
-                fontSize: 15,
-                fontWeight: '700',
-                color: colors.onSurface,
-                paddingHorizontal: spacing.marginMobile,
-                marginBottom: 10,
-              }}
-            >
-              From Friends
-            </Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ paddingHorizontal: spacing.marginMobile, gap: 12 }}
-            >
-              {friendsFeed.map((ev, idx) => {
-                const uri = getImageUrl(ev.poster_path, 'w185')
-                return (
-                  <Pressable
-                    key={`${ev.friend_id}-${ev.media_type}-${ev.tmdb_id}-${idx}`}
-                    onPress={() => {
-                      hapticLight()
-                      router.push({
-                        pathname: ev.media_type === 'show' ? '/show/[id]' : '/movie/[id]',
-                        params: {
-                          id: String(ev.tmdb_id),
-                          title: ev.title,
-                          poster: ev.poster_path ?? '',
-                        },
-                      } as any)
-                    }}
-                    style={{ width: 100 }}
-                  >
-                    <View
-                      style={{
-                        width: 100,
-                        height: 150,
-                        borderRadius: 12,
-                        overflow: 'hidden',
-                        backgroundColor: colors.surfaceContainer,
-                      }}
-                    >
-                      {uri ? (
-                        <Image source={{ uri }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
-                      ) : null}
-                    </View>
-                    <Text
-                      style={{ fontFamily: 'Inter', fontSize: 12, fontWeight: '600', color: colors.onSurface, marginTop: 6 }}
-                      numberOfLines={1}
-                    >
-                      {ev.title}
-                    </Text>
-                    <Text
-                      style={{ fontFamily: 'Inter', fontSize: 11, color: colors.primary }}
-                      numberOfLines={1}
-                    >
-                      @{ev.username} ★
-                    </Text>
-                  </Pressable>
-                )
-              })}
-            </ScrollView>
-          </View>
-        )}
-
-        <TrendingSection
-          data={trendingForYou}
-          onAdd={handleAdd}
-          onRemove={handleRemove}
-          addingIds={addingIds}
-          removingIds={removingIds}
-          localLibrary={localLibraryRef.current}
-        />
-        <RecommendedSection
-          data={recommended}
-          onAdd={handleAdd}
-          onRemove={handleRemove}
-          addingIds={addingIds}
-          removingIds={removingIds}
-          localLibrary={localLibraryRef.current}
-        />
-        <View style={{ height: 32 }} />
-      </>
-    )
-  }, [isSearching, trendingForYou, recommended, handleAdd, handleRemove, addingIds, removingIds, friendsFeed, colors])
+  // ── FlashList optimized props ──
+  const flashListProps = useMemo(() => ({
+    estimatedItemSize: DISCOVER_ESTIMATED_ITEM_SIZE,
+    removeClippedSubviews: true,
+    maxToRenderPerBatch: 10,
+    windowSize: 5,
+    showsVerticalScrollIndicator: false,
+    persistentScrollbar: false,
+  }), [])
 
   // ── Styles ──
-
   const styles = useMemo(
     () =>
       StyleSheet.create({
@@ -557,8 +647,37 @@ export default function DiscoverScreen() {
           data={isSearching ? searchResults || [] : []}
           keyExtractor={searchKeyExtractor}
           renderItem={renderSearchItem}
-          ListHeaderComponent={listHeaderElement}
-          ListFooterComponent={listFooterElement}
+          ListHeaderComponent={
+            <MemoizedDiscoverListHeader
+              isSearching={isSearching}
+              recents={recents}
+              genreChips={genreChips}
+              filter={filter}
+              onFilterChange={setFilter}
+              onSelectRecent={setSearchText}
+              onRemoveRecent={removeRecent}
+              onClearAllRecents={clearAllRecents}
+              colors={colors}
+            />
+          }
+          ListFooterComponent={
+            // Hidden while searching (original behavior) — footer content is
+            // browse-mode only; search results must not be followed by Trending.
+            isSearching ? null : (
+              <MemoizedDiscoverListFooter
+                trendingForYou={trendingForYou}
+                recommended={recommended}
+                handleAdd={handleAdd}
+                handleRemove={handleRemove}
+                addingIds={addingIds}
+                removingIds={removingIds}
+                localLibrary={localLibraryRef.current}
+                friendsFeed={friendsFeed}
+                colors={colors}
+                queryClient={queryClient}
+              />
+            )
+          }
           ListEmptyComponent={
             searchLoading && isSearching ? (
               <ActivityIndicator size="large" color={colors.primary} style={styles.loadingContainer} />
@@ -566,7 +685,7 @@ export default function DiscoverScreen() {
               <View style={styles.emptyState}>
                 <Ionicons name="search-outline" size={48} color={colors.outlineVariant} />
                 <Text style={styles.emptyTitle}>No results for “{debouncedQuery}”</Text>
-                <Text style={styles.emptySubtitle}>Try another title or add a year{'\n'}e.g. “Dune 2021”</Text>
+                <Text style={styles.emptySubtitle}>Try another title or add a year{'\n'}e.g. "Dune 2021"</Text>
               </View>
             ) : !isSearching ? null : undefined
           }
@@ -583,9 +702,13 @@ export default function DiscoverScreen() {
               colors={[colors.primary]}
             />
           }
-          showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          extraData={{ addingIds, removingIds, filter, recents }}
+          // extraData is load-bearing here: refs keep renderItem identity
+          // stable, but FlashList only re-renders visible cells (spinner /
+          // checkmark state) when extraData changes. Scoped to add/remove
+          // sets only — fires on user action, not on scroll/render.
+          extraData={{ addingIds, removingIds }}
+          {...flashListProps}
         />
       )}
     </View>

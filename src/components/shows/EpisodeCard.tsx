@@ -1,6 +1,6 @@
 // ─── EpisodeCard — TV Time-style episode row ───
 
-import { useCallback, useRef, useMemo } from 'react'
+import { memo, useCallback, useRef, useMemo } from 'react'
 import { View, Text, Pressable, StyleSheet } from 'react-native'
 import Animated, {
   useSharedValue,
@@ -40,7 +40,40 @@ interface EpisodeCardProps {
   onMarkWatched?: (showId: string, seasonNumber: number, episodeNumber: number) => void
 }
 
-export default function EpisodeCard({ data, sectionKind, onMarkWatched }: EpisodeCardProps) {
+// Custom memo comparator — shallow memo is defeated here because the derived
+// hook rebuilds every EpisodeCardData object on each TMDb enrichment batch,
+// even for rows whose values didn't change. Compare only fields that affect
+// rendering/handlers. NOT compared (not rendered): totalEpisodes, watchedAt,
+// showStatus — if you start rendering them, add them here or UI goes stale.
+// Theme colors are excluded deliberately: useTheme() context bypasses memo
+// and re-renders on theme change regardless.
+function areEpisodeCardPropsEqual(prev: EpisodeCardProps, next: EpisodeCardProps): boolean {
+  if (prev.data === next.data && prev.sectionKind === next.sectionKind && prev.onMarkWatched === next.onMarkWatched) {
+    return true // fast path: truly identical props
+  }
+  const a = prev.data
+  const b = next.data
+  return (
+    a.showId === b.showId &&
+    a.showName === b.showName &&
+    a.posterPath === b.posterPath &&
+    a.seasonNumber === b.seasonNumber &&
+    a.episodeNumber === b.episodeNumber &&
+    a.episodeName === b.episodeName &&
+    a.airDate === b.airDate &&
+    a.episodesRemaining === b.episodesRemaining &&
+    a.isWatched === b.isWatched &&
+    a.isPremiere === b.isPremiere &&
+    a.isFinale === b.isFinale &&
+    a.airTime === b.airTime &&
+    a.network === b.network &&
+    a.networkId === b.networkId &&
+    prev.sectionKind === next.sectionKind &&
+    prev.onMarkWatched === next.onMarkWatched
+  )
+}
+
+const EpisodeCard = memo(function EpisodeCard({ data, sectionKind, onMarkWatched }: EpisodeCardProps) {
   const { colors } = useTheme()
   const swipeableRef = useRef<Swipeable>(null)
   // Reanimated shared value — runs on UI thread (legacy JS-driver Animated
@@ -413,5 +446,7 @@ export default function EpisodeCard({ data, sectionKind, onMarkWatched }: Episod
       </Pressable>
     </Swipeable>
   )
-}
+}, areEpisodeCardPropsEqual)
+
+export default EpisodeCard
 

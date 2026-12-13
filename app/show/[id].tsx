@@ -598,7 +598,11 @@ export default function ShowDetailScreen() {
 
   // ── Data ──
   const { data: show, isLoading, error, refetch } = useShow(rawId)
-  const { data: catalogShow } = useSharedCatalogShow(rawId, !show && !isLoading)
+  const {
+    data: catalogShow,
+    isLoading: catalogLoading,
+    refetch: refetchCatalog,
+  } = useSharedCatalogShow(rawId, !show)
   const markWatchedMutation = useMarkWatched()
   const toggleFavoriteMutation = useToggleFavorite()
   const updateShowRuntimeMutation = useUpdateShowRuntime()
@@ -617,7 +621,7 @@ export default function ShowDetailScreen() {
     queryFn: () => getShowDetails(resolvedTmdbId!),
     enabled: !!resolvedTmdbId,
     staleTime: 1000 * 60 * 60,
-    retry: 2,
+    retry: 1,
   })
 
   const { data: credits, isLoading: castLoading, refetch: refetchCredits } = useTitleCredits(
@@ -816,27 +820,39 @@ export default function ShowDetailScreen() {
   }, [])
 
   // ── Loading ──
-  const hasFallbackPreview = Boolean(fallbackTitle || fallbackPoster || catalogShow)
-  const isFallbackLoading = !show && !isLoading && isTmdbIdParam && tmdbLoading && !hasFallbackPreview
-  if (isLoading || isFallbackLoading) {
+  const hasPreviewData = Boolean(
+    show || catalogShow || tmdbDetails || fallbackTitle || fallbackPoster
+  )
+  const isInitialLoading =
+    !hasPreviewData && (isLoading || catalogLoading || (isTmdbIdParam && tmdbLoading))
+  if (isInitialLoading) {
     return (
       <View style={[styles.container, styles.centered, { paddingTop: insets.top }]}>
+        <Stack.Screen options={{ headerShown: false }} />
+        <Pressable
+          onPress={handleBack}
+          style={[styles.backOverlay, { top: insets.top + 8, zIndex: 10 }]}
+          accessibilityLabel="Go back"
+        >
+          <Ionicons name="chevron-back" size={24} color={colors.primary} />
+        </Pressable>
         <ActivityIndicator size="large" color={colors.primary} />
       </View>
     )
   }
 
   // ── Error ──
-  // UUID param failed in DB, or TMDB fallback also failed without preview metadata
+  // UUID param failed in DB, or no local/catalog/TMDB/fallback data could be resolved
   const isRealDbError = error && !show && !isTmdbIdParam
-  const isFallbackError = !show && !tmdbDetails && isTmdbIdParam && !tmdbLoading && !hasFallbackPreview
-  if (isRealDbError || isFallbackError) {
+  if (isRealDbError || !hasPreviewData) {
     return (
       <View style={[styles.container, { paddingTop: insets.top }]}>
+        <Stack.Screen options={{ headerShown: false }} />
         <ErrorState
           title="Could not load show details"
           onRetry={() => {
             refetch()
+            refetchCatalog()
             refetchTmdb()
             refetchCredits()
             refetchSeason()
@@ -932,7 +948,7 @@ export default function ShowDetailScreen() {
           </Pressable>
 
           {/* Action buttons — top-right: Favorite + Library toggle */}
-          {resolvedTmdbId && (
+          {resolvedTmdbId ? (
             <View style={[styles.actionOverlay, { top: insets.top + 8 }]}>
               {hasLocalData && (
                 <FavoriteToggle
@@ -959,7 +975,7 @@ export default function ShowDetailScreen() {
                 size={28}
               />
             </View>
-          )}
+          ) : null}
 
           {/* Poster thumbnail */}
           {displayPoster && (
@@ -1039,14 +1055,16 @@ export default function ShowDetailScreen() {
               </View>
 
               {/* Details */}
-              {((tmdbDetails?.networks && tmdbDetails.networks.length > 0) ||
+              {Boolean(
+                (tmdbDetails?.networks && tmdbDetails.networks.length > 0) ||
                 (tmdbDetails?.genres && tmdbDetails.genres.length > 0) ||
                 averageRuntime ||
-                tmdbDetails?.status) && (
+                tmdbDetails?.status
+              ) ? (
                 <View style={styles.detailsSection}>
                   <Text style={styles.sectionLabel}>Details</Text>
                   <View style={styles.detailsGrid}>
-                    {tmdbDetails?.status && (
+                    {tmdbDetails?.status ? (
                       <View style={styles.detailItem}>
                         <Text style={styles.detailLabel}>Status</Text>
                         <View style={styles.statusPill}>
@@ -1055,7 +1073,7 @@ export default function ShowDetailScreen() {
                           </Text>
                         </View>
                       </View>
-                    )}
+                    ) : null}
                     {tmdbDetails?.networks && tmdbDetails.networks.length > 0 && (
                       <View style={styles.detailItem}>
                         <Text style={styles.detailLabel}>Network</Text>
@@ -1096,17 +1114,17 @@ export default function ShowDetailScreen() {
                         </View>
                       </View>
                     )}
-                    {averageRuntime && (
+                    {averageRuntime ? (
                       <View style={styles.detailItem}>
                         <Text style={styles.detailLabel}>Avg. Runtime</Text>
                         <Text style={styles.detailValue}>
                           {formatRuntime(averageRuntime)}
                         </Text>
                       </View>
-                    )}
+                    ) : null}
                   </View>
                 </View>
-              )}
+              ) : null}
 
               {/* Cast */}
               <CastRow cast={credits?.cast} isLoading={castLoading} />
@@ -1190,7 +1208,7 @@ export default function ShowDetailScreen() {
           {!seasonLoading && season && season.episodes.length > 0 && (
             <View style={styles.episodesSection}>
               {/* Library hint when browsing a friend's / non-library show */}
-              {!hasLocalData && (
+              {!hasLocalData && !isLoading && (
                 <View
                   style={{
                     flexDirection: 'row',

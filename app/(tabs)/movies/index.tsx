@@ -1,8 +1,9 @@
 // ─── Movies Tab — Premium Streaming App Design ───
 // Netflix / Letterboxd inspired, dark purple theme
 // Matches Shows tab card sizing with grid/list toggle
+// Optimized: FlashList props, stable callbacks, no inline style functions
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import {
   View,
   Text,
@@ -30,10 +31,14 @@ import { typography, borderRadius, spacing } from '@/theme'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import type { MovieWithUserData } from '@/lib/queries/movies'
 
-// ── Card sizing (matches ShowCard) ──
+// ── Constants ──
 const SCREEN_WIDTH = Dimensions.get('window').width
 const CARD_WIDTH = (SCREEN_WIDTH - 40 - 16) / 2 // 40 outer margins, 16 gap = 2 cols
 const PAGE_PADDING = 20
+// Estimate only (no getItemLayout): real height varies ~310–335px with
+// title lines/meta presence; wrong fixed layout corrupts scroll offsets.
+const GRID_ESTIMATED_ITEM_SIZE = 320
+const LIST_ESTIMATED_ITEM_SIZE = 110
 
 // ── Screen Content ──
 
@@ -70,160 +75,172 @@ function MoviesScreenContent() {
     toggleWatched.mutate(movieId)
   }, [toggleWatched])
 
-  // ── Inner sub-components (theme-aware) ──
+  // ── Refs for stable callbacks ──
+  const colorsRef = useRef(colors)
+  colorsRef.current = colors
 
-  const SegmentedControl = useCallback(function SegmentedControl({
-    active,
-    onChange,
-  }: {
-    active: 'watchlist' | 'upcoming'
-    onChange: (key: 'watchlist' | 'upcoming') => void
-  }) {
-    return (
-      <View style={{ paddingHorizontal: PAGE_PADDING, marginBottom: 20 }}>
-        <View
-          style={{
-            flexDirection: 'row',
-            backgroundColor: colors.surfaceContainerLow,
-            borderRadius: 100,
-            padding: 4,
-          }}
-        >
-          <Pressable
-            style={{
-              flex: 1,
-              height: 44,
-              justifyContent: 'center',
-              alignItems: 'center',
-              borderRadius: 100,
-              backgroundColor: active === 'watchlist' ? colors.primary : 'transparent',
-              shadowColor: active === 'watchlist' ? colors.primary : 'transparent',
-              shadowOffset: { width: 0, height: 4 },
-              shadowOpacity: active === 'watchlist' ? 0.3 : 0,
-              shadowRadius: 8,
-              elevation: active === 'watchlist' ? 6 : 0,
-            }}
-            onPress={() => onChange('watchlist')}
-            accessibilityRole="radio"
-            accessibilityState={{ selected: active === 'watchlist' }}
-          >
-            <Text
-              style={{
-                fontFamily: 'Inter',
-                fontSize: 14,
-                fontWeight: '600',
-                color: active === 'watchlist' ? colors.onPrimary : colors.onSurfaceVariant,
-              }}
-            >
-              Watchlist
-            </Text>
-          </Pressable>
-          <Pressable
-            style={{
-              flex: 1,
-              height: 44,
-              justifyContent: 'center',
-              alignItems: 'center',
-              borderRadius: 100,
-              backgroundColor: active === 'upcoming' ? colors.primary : 'transparent',
-              shadowColor: active === 'upcoming' ? colors.primary : 'transparent',
-              shadowOffset: { width: 0, height: 4 },
-              shadowOpacity: active === 'upcoming' ? 0.3 : 0,
-              shadowRadius: 8,
-              elevation: active === 'upcoming' ? 6 : 0,
-            }}
-            onPress={() => onChange('upcoming')}
-            accessibilityRole="radio"
-            accessibilityState={{ selected: active === 'upcoming' }}
-          >
-            <Text
-              style={{
-                fontFamily: 'Inter',
-                fontSize: 14,
-                fontWeight: '600',
-                color: active === 'upcoming' ? colors.onPrimary : colors.onSurfaceVariant,
-              }}
-            >
-              Upcoming
-            </Text>
-          </Pressable>
-        </View>
-      </View>
-    )
-  }, [colors])
-
-  const MovieCardGrid = useCallback(function MovieCardGrid({ movie }: { movie: MovieWithUserData }) {
-    const posterUrl = getImageUrl(movie.poster_path, 'w342')
-    const year = movie.release_date?.slice(0, 4)
-    const genre = movie.genres?.[0] ?? null
-    const metaText = year && genre ? `${year} • ${genre}` : year ?? genre ?? ''
-
-    return (
-      <View style={{ width: CARD_WIDTH, marginBottom: 16 }}>
-        <Pressable
-          style={({ pressed }) => [
-            { width: CARD_WIDTH },
-            pressed && { opacity: 0.85, transform: [{ scale: 0.97 }] },
-          ]}
-          onPress={() => {
-            hapticLight()
-            router.push(`/movie/${movie.id}`)
-          }}
-          accessibilityRole="button"
-          accessibilityLabel={`${movie.title}, ${year || 'unknown year'}`}
-        >
-          {/* Poster — same size as ShowCard (no shadow; per-view elevation on
-              Android costs an offscreen bitmap ×40 cards in this grid) */}
+  // ── Stable segmented control component ──
+  const SegmentedControl = useMemo(() => {
+    return function SegmentedControl({
+      active,
+      onChange,
+    }: {
+      active: 'watchlist' | 'upcoming'
+      onChange: (key: 'watchlist' | 'upcoming') => void
+    }) {
+      const c = colorsRef.current
+      return (
+        <View style={{ paddingHorizontal: PAGE_PADDING, marginBottom: 20 }}>
           <View
             style={{
+              flexDirection: 'row',
+              backgroundColor: c.surfaceContainerLow,
+              borderRadius: 100,
+              padding: 4,
+            }}
+          >
+            <Pressable
+              style={{
+                flex: 1,
+                height: 44,
+                justifyContent: 'center',
+                alignItems: 'center',
+                borderRadius: 100,
+                backgroundColor: active === 'watchlist' ? c.primary : 'transparent',
+                shadowColor: active === 'watchlist' ? c.primary : 'transparent',
+                shadowOffset: { width: 0, height: 4 },
+                shadowOpacity: active === 'watchlist' ? 0.3 : 0,
+                shadowRadius: 8,
+                elevation: active === 'watchlist' ? 6 : 0,
+              }}
+              onPress={() => onChange('watchlist')}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: active === 'watchlist' }}
+            >
+              <Text
+                style={{
+                  fontFamily: 'Inter',
+                  fontSize: 14,
+                  fontWeight: '600',
+                  color: active === 'watchlist' ? c.onPrimary : c.onSurfaceVariant,
+                }}
+              >
+                Watchlist
+              </Text>
+            </Pressable>
+            <Pressable
+              style={{
+                flex: 1,
+                height: 44,
+                justifyContent: 'center',
+                alignItems: 'center',
+                borderRadius: 100,
+                backgroundColor: active === 'upcoming' ? c.primary : 'transparent',
+                shadowColor: active === 'upcoming' ? c.primary : 'transparent',
+                shadowOffset: { width: 0, height: 4 },
+                shadowOpacity: active === 'upcoming' ? 0.3 : 0,
+                shadowRadius: 8,
+                elevation: active === 'upcoming' ? 6 : 0,
+              }}
+              onPress={() => onChange('upcoming')}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: active === 'upcoming' }}
+            >
+              <Text
+                style={{
+                  fontFamily: 'Inter',
+                  fontSize: 14,
+                  fontWeight: '600',
+                  color: active === 'upcoming' ? c.onPrimary : c.onSurfaceVariant,
+                }}
+              >
+                Upcoming
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      )
+    }
+  }, [])
+
+  // ── Grid item component ──
+  // Own useTheme + local styles: a useMemo([]) factory closing over the
+  // parent's first-render `styles` would freeze the first theme forever.
+  // As a rendered component it may call hooks (stable order per instance);
+  // the factory itself calls none. Identity stays stable via useMemo([]).
+  const MovieCardGrid = useMemo(() => {
+    return function MovieCardGrid({ movie }: { movie: MovieWithUserData }) {
+      const { colors: c } = useTheme()
+      const gridStyles = useMemo(
+        () =>
+          StyleSheet.create({
+            card: { width: CARD_WIDTH },
+            cardPressed: { opacity: 0.85, transform: [{ scale: 0.97 }] },
+            posterContainer: {
               width: CARD_WIDTH,
               height: CARD_WIDTH * 1.5,
               borderRadius: 16,
               overflow: 'hidden',
-              backgroundColor: colors.surfaceDim,
+              backgroundColor: c.surfaceDim,
               position: 'relative',
               borderWidth: 1,
-              borderColor: colors.outlineVariant,
-            }}
-          >
-            <AnimatedPoster
-              uri={posterUrl}
-              style={StyleSheet.absoluteFill}
-            />
-          </View>
-
-          {/* Title */}
-          <Text
-            style={{
+              borderColor: c.outlineVariant,
+            },
+            title: {
               fontSize: typography.bodyXs.fontSize,
-              color: colors.onSurface,
+              color: c.onSurface,
               fontWeight: '600',
               marginTop: 8,
               lineHeight: 18,
-            }}
-            numberOfLines={2}
-          >
-            {movie.title}
-          </Text>
+            },
+            metaText: {
+              fontSize: typography.bodyXs.fontSize,
+              color: c.onSurfaceVariant,
+              marginTop: spacing.unit,
+              opacity: 0.7,
+            },
+          }),
+        [c]
+      )
+      const posterUrl = getImageUrl(movie.poster_path, 'w342')
+      const year = movie.release_date?.slice(0, 4)
+      const genre = movie.genres?.[0] ?? null
+      const metaText = year && genre ? `${year} • ${genre}` : year ?? genre ?? ''
 
-          {/* Year • Genre */}
-          {metaText ? (
-            <Text
-              style={{
-                fontSize: typography.bodyXs.fontSize,
-                color: colors.onSurfaceVariant,
-                marginTop: spacing.unit,
-                opacity: 0.7,
-              }}
-              numberOfLines={1}
-            >
-              {metaText}
+      const handlePress = useCallback(() => {
+        hapticLight()
+        router.push(`/movie/${movie.id}`)
+      }, [movie.id])
+
+      return (
+        <View style={{ width: CARD_WIDTH, marginBottom: 16 }}>
+          <Pressable
+            style={({ pressed }) => [gridStyles.card, pressed && gridStyles.cardPressed]}
+            onPress={handlePress}
+            accessibilityRole="button"
+            accessibilityLabel={`${movie.title}, ${year || 'unknown year'}`}
+          >
+            {/* Poster */}
+            <View style={gridStyles.posterContainer}>
+              <AnimatedPoster uri={posterUrl} style={StyleSheet.absoluteFill} />
+            </View>
+
+            {/* Title */}
+            <Text style={gridStyles.title} numberOfLines={2}>
+              {movie.title}
             </Text>
-          ) : null}
-        </Pressable>
-      </View>
-    )
-  }, [colors])
+
+            {/* Year • Genre */}
+            {metaText ? (
+              <Text style={gridStyles.metaText} numberOfLines={1}>
+                {metaText}
+              </Text>
+            ) : null}
+          </Pressable>
+        </View>
+      )
+    }
+  }, [])
 
   const renderItem = useCallback(
     ({ item }: { item: MovieWithUserData }) => {
@@ -261,8 +278,26 @@ function MoviesScreenContent() {
     }
   }, [movies, activeSegment, searchQuery])
 
-  // ── Styles ──
+  // ── FlashList optimized props ──
+  const gridFlashListProps = useMemo(() => ({
+    estimatedItemSize: GRID_ESTIMATED_ITEM_SIZE,
+    removeClippedSubviews: true,
+    maxToRenderPerBatch: 10,
+    windowSize: 5,
+    showsVerticalScrollIndicator: false,
+    persistentScrollbar: false,
+  }), [])
 
+  const listFlashListProps = useMemo(() => ({
+    estimatedItemSize: LIST_ESTIMATED_ITEM_SIZE,
+    removeClippedSubviews: true,
+    maxToRenderPerBatch: 10,
+    windowSize: 5,
+    showsVerticalScrollIndicator: false,
+    persistentScrollbar: false,
+  }), [])
+
+  // ── Styles ──
   const styles = useMemo(
     () =>
       StyleSheet.create({
@@ -343,6 +378,34 @@ function MoviesScreenContent() {
         listContentEmpty: {
           flexGrow: 1,
           justifyContent: 'center',
+        },
+
+        // ── Grid Card Styles (no inline functions) ──
+        gridCard: {
+          width: CARD_WIDTH,
+        },
+        gridPosterContainer: {
+          width: CARD_WIDTH,
+          height: CARD_WIDTH * 1.5,
+          borderRadius: 16,
+          overflow: 'hidden',
+          backgroundColor: colors.surfaceDim,
+          position: 'relative',
+          borderWidth: 1,
+          borderColor: colors.outlineVariant,
+        },
+        gridTitle: {
+          fontSize: typography.bodyXs.fontSize,
+          color: colors.onSurface,
+          fontWeight: '600',
+          marginTop: 8,
+          lineHeight: 18,
+        },
+        gridMetaText: {
+          fontSize: typography.bodyXs.fontSize,
+          color: colors.onSurfaceVariant,
+          marginTop: spacing.unit,
+          opacity: 0.7,
         },
 
         // ── Empty State ──
@@ -590,7 +653,6 @@ function MoviesScreenContent() {
         <FlashList
           data={filteredMovies}
           keyExtractor={keyExtractor}
-
           renderItem={renderItem}
           numColumns={isGrid ? 2 : 1}
           key={isGrid ? 'grid' : 'list'}
@@ -607,7 +669,7 @@ function MoviesScreenContent() {
               colors={[colors.primary]}
             />
           }
-          showsVerticalScrollIndicator={false}
+          {...(isGrid ? gridFlashListProps : listFlashListProps)}
         />
       )}
     </View>

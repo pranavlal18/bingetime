@@ -124,6 +124,7 @@ const MovieCard = memo(function MovieCard({ movie, onMarkWatched }: MovieCardPro
           style={styles.poster}
           contentFit="cover"
           cachePolicy="memory-disk"
+          transition={200}
         />
       ) : (
         <View style={styles.posterPlaceholder}>

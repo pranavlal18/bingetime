@@ -13,6 +13,7 @@ import { Stack, router, useLocalSearchParams } from 'expo-router'
 import Animated from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
+import { useQueryClient } from '@tanstack/react-query'
 import Toast from 'react-native-toast-message'
 import { useTheme } from '@/contexts/ThemeContext'
 import { useAuth } from '@/contexts/AuthContext'
@@ -26,6 +27,7 @@ import { MessageActionSheet } from '@/components/chat/MessageActionSheet'
 import { useKeyboardOverlap } from '@/hooks/useKeyboardOverlap'
 import { useTypingIndicator } from '@/hooks/useTypingIndicator'
 import { setActiveConversationId } from '@/hooks/useFriendRealtimeAlerts'
+import { prefetchTitleDetails } from '@/lib/queries/prefetch'
 import { useFriendships, useMyProfile } from '@/lib/queries/friends'
 import {
   useAddShowClubMember,
@@ -51,6 +53,7 @@ export default function ChatThreadScreen() {
   const wallpaperActive = useAppStore(selectWallpaperActive)
   const { user } = useAuth()
   const insets = useSafeAreaInsets()
+  const queryClient = useQueryClient()
 
   const { data: myProfile } = useMyProfile()
   const { data: threads = [] } = useChatThreads()
@@ -244,6 +247,7 @@ export default function ChatThreadScreen() {
           onPress={() => {
             hapticLight()
             if (isClub && thread?.tmdb_id) {
+              prefetchTitleDetails('tv', thread.tmdb_id, queryClient)
               router.push({
                 pathname: '/show/[id]',
                 params: {

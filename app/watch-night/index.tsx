@@ -14,10 +14,12 @@ import Animated from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Image } from 'expo-image'
 import { Ionicons } from '@expo/vector-icons'
+import { useQueryClient } from '@tanstack/react-query'
 import Toast from 'react-native-toast-message'
 import { useTheme } from '@/contexts/ThemeContext'
 import { useAuth } from '@/contexts/AuthContext'
 import { getImageUrl, getTrending } from '@/lib/tmdb'
+import { prefetchTitleDetails } from '@/lib/queries/prefetch'
 import {
   useFriendships,
   useGroupWatchlistOverlap,
@@ -42,6 +44,7 @@ export default function WatchNightScreen() {
   const wallpaperActive = useAppStore(selectWallpaperActive)
   const { user } = useAuth()
   const insets = useSafeAreaInsets()
+  const queryClient = useQueryClient()
   const { animatedPaddingStyle, onLayout } = useKeyboardOverlap(true)
   const { code } = useLocalSearchParams<{ code?: string }>()
 
@@ -339,6 +342,12 @@ export default function WatchNightScreen() {
                         key={`${item.media_type}-${item.tmdb_id}`}
                         onPress={() => {
                           hapticLight()
+                          if (!item.tmdb_id) return
+                          prefetchTitleDetails(
+                            item.media_type === 'show' ? 'tv' : 'movie',
+                            item.tmdb_id,
+                            queryClient
+                          )
                           router.push({
                             pathname: item.media_type === 'show' ? '/show/[id]' : '/movie/[id]',
                             params: {
@@ -530,6 +539,12 @@ export default function WatchNightScreen() {
                     <Pressable
                       onPress={() => {
                         const c = room.matchedCard!
+                        if (!c.tmdb_id) return
+                        prefetchTitleDetails(
+                          c.media_type === 'show' ? 'tv' : 'movie',
+                          c.tmdb_id,
+                          queryClient
+                        )
                         router.push({
                           pathname: c.media_type === 'show' ? '/show/[id]' : '/movie/[id]',
                           params: {

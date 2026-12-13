@@ -3,9 +3,11 @@ import { Stack, router, useLocalSearchParams } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Image } from 'expo-image'
 import { Ionicons } from '@expo/vector-icons'
+import { useQueryClient } from '@tanstack/react-query'
 import Toast from 'react-native-toast-message'
 import { useTheme } from '@/contexts/ThemeContext'
 import { getImageUrl } from '@/lib/tmdb'
+import { prefetchTitleDetails } from '@/lib/queries/prefetch'
 import {
   useFriendships,
   useFriendTasteSummary,
@@ -27,6 +29,7 @@ function PosterShelf({
   items: FriendTasteOverlapItem[]
   colors: ReturnType<typeof useTheme>['colors']
 }) {
+  const queryClient = useQueryClient()
   if (items.length === 0) return null
 
   return (
@@ -47,7 +50,15 @@ function PosterShelf({
               key={`${item.media_type}-${item.id}`}
               onPress={() => {
                 hapticLight()
+                if (item.tmdb_id) {
+                  prefetchTitleDetails(
+                    item.media_type === 'show' ? 'tv' : 'movie',
+                    item.tmdb_id,
+                    queryClient
+                  )
+                }
                 const routeId = item.tmdb_id ? String(item.tmdb_id) : item.id
+                if (!routeId) return
                 router.push({
                   pathname: item.media_type === 'show' ? '/show/[id]' : '/movie/[id]',
                   params: {

@@ -3,8 +3,10 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { Image } from 'expo-image'
 import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
+import { useQueryClient } from '@tanstack/react-query'
 import { useTheme } from '@/contexts/ThemeContext'
 import { getImageUrl } from '@/lib/tmdb'
+import { prefetchTitleDetails } from '@/lib/queries/prefetch'
 import { hapticLight } from '@/utils/haptics'
 import type { ChatMessageView } from '@/types'
 
@@ -51,6 +53,7 @@ export const MessageBubble = memo(function MessageBubble({
   onToggleReaction,
 }: MessageBubbleProps) {
   const { colors } = useTheme()
+  const queryClient = useQueryClient()
   const [revealedSpoiler, setRevealedSpoiler] = useState(false)
 
   const isMine = !!currentUserId && message.sender_id === currentUserId
@@ -183,7 +186,9 @@ export const MessageBubble = memo(function MessageBubble({
               <Pressable
                 onPress={() => {
                   hapticLight()
+                  if (!message.tmdb_id) return
                   const isShow = message.media_type === 'show' || message.media_type === 'episode'
+                  prefetchTitleDetails(isShow ? 'tv' : 'movie', message.tmdb_id, queryClient)
                   router.push({
                     pathname: isShow ? '/show/[id]' : '/movie/[id]',
                     params: {

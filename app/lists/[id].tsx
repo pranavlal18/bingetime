@@ -14,6 +14,7 @@ import Animated from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Image } from 'expo-image'
 import { Ionicons } from '@expo/vector-icons'
+import { useQueryClient } from '@tanstack/react-query'
 import Toast from 'react-native-toast-message'
 import { useTheme } from '@/contexts/ThemeContext'
 import { OverlaySheet } from '@/components/ui/OverlaySheet'
@@ -22,6 +23,7 @@ import { ChatComposer } from '@/components/chat/ChatComposer'
 import { MessageActionSheet } from '@/components/chat/MessageActionSheet'
 import { useAuth } from '@/contexts/AuthContext'
 import { getImageUrl } from '@/lib/tmdb'
+import { prefetchTitleDetails } from '@/lib/queries/prefetch'
 import { useFriendships, useMyProfile } from '@/lib/queries/friends'
 import {
   useAddSharedListMember,
@@ -49,6 +51,7 @@ export default function SharedListDetailScreen() {
   const wallpaperActive = useAppStore(selectWallpaperActive)
   const { user } = useAuth()
   const insets = useSafeAreaInsets()
+  const queryClient = useQueryClient()
 
   const { data: myProfile } = useMyProfile()
   const { data, isLoading, refetch: refetchDetail } = useSharedListDetail(id ?? '')
@@ -199,7 +202,13 @@ export default function SharedListDetailScreen() {
         { text: 'OK', style: 'cancel' },
         {
           text: 'Open',
-          onPress: () =>
+          onPress: () => {
+            if (!winner.tmdb_id) return
+            prefetchTitleDetails(
+              winner.media_type === 'show' ? 'tv' : 'movie',
+              winner.tmdb_id,
+              queryClient
+            )
             router.push({
               pathname: winner.media_type === 'show' ? '/show/[id]' : '/movie/[id]',
               params: {
@@ -207,7 +216,8 @@ export default function SharedListDetailScreen() {
                 title: winner.title,
                 poster: winner.poster_path ?? '',
               },
-            } as any),
+            } as any)
+          },
         },
       ]
     )
@@ -340,6 +350,12 @@ export default function SharedListDetailScreen() {
                     key={item.id}
                     onPress={() => {
                       hapticLight()
+                      if (!item.tmdb_id) return
+                      prefetchTitleDetails(
+                        item.media_type === 'show' ? 'tv' : 'movie',
+                        item.tmdb_id,
+                        queryClient
+                      )
                       router.push({
                         pathname: item.media_type === 'show' ? '/show/[id]' : '/movie/[id]',
                         params: {

@@ -15,26 +15,31 @@ export default function TabLayout() {
     // default LIGHT scene background can never bleed through our transparent roots.
     sceneStyle: { backgroundColor: wallpaperActive ? 'transparent' : colors.surface },
     tabBarActiveTintColor: colors.primary,
-    tabBarInactiveTintColor: colors.outlineVariant,
+    tabBarInactiveTintColor: colors.outline,
+    tabBarLabelStyle: {
+      fontFamily: 'Inter',
+      fontSize: 11,
+      fontWeight: '500' as const,
+    },
     tabBarStyle: {
-      backgroundColor: colors.surfaceContainer,
-      borderTopColor: colors.outlineVariant,
+      backgroundColor: 'rgba(20,17,26,0.88)',
+      borderTopColor: 'rgba(255,255,255,0.06)',
       borderTopWidth: 1,
-      paddingBottom: 4,
-      paddingTop: 4,
-      height: 64,
+      height: 68,
+      paddingBottom: 10,
+      paddingTop: 8,
     },
   }), [colors, wallpaperActive])
 
   return (
     <Tabs screenOptions={screenOptions}>
-     
+
       <Tabs.Screen
         name="shows/index"
         options={{
           title: 'Shows',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="tv-outline" size={size} color={color} />
+          tabBarIcon: ({ color }) => (
+            <Ionicons name="tv-outline" size={25} color={color} />
           ),
         }}
       />
@@ -42,8 +47,8 @@ export default function TabLayout() {
         name="movies/index"
         options={{
           title: 'Movies',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="film-outline" size={size} color={color} />
+          tabBarIcon: ({ color }) => (
+            <Ionicons name="film-outline" size={25} color={color} />
           ),
         }}
       />
@@ -51,8 +56,8 @@ export default function TabLayout() {
         name="discover/index"
         options={{
           title: 'Discover',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="search-outline" size={size} color={color} />
+          tabBarIcon: ({ color }) => (
+            <Ionicons name="search-outline" size={25} color={color} />
           ),
         }}
       />
@@ -60,8 +65,8 @@ export default function TabLayout() {
         name="profile/index"
         options={{
           title: 'Profile',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="person-outline" size={size} color={color} />
+          tabBarIcon: ({ color }) => (
+            <Ionicons name="person-outline" size={25} color={color} />
           ),
         }}
       />

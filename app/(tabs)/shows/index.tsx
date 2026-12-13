@@ -1,4 +1,5 @@
 // ─── Shows Tab — TV Time-style Watch List + Upcoming ───
+// Optimized: Uses derived hook for heavy computation, stable FlashList props
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -15,12 +16,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFocusEffect, router } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
 import { hapticLight } from '@/utils/haptics'
-import { useQueries } from '@tanstack/react-query'
-import { useShows, useMarkWatched, useNewSeasonIds, deriveWatchNextEpisodes, deriveHaventWatchedEpisodes } from '@/lib/queries/shows'
-import type { NextEpisodeInfo } from '@/lib/queries/shows'
-import { getSeasonDetails, getShowBasicDetails } from '@/lib/tmdb'
-import { useWatchedEpisodesHistory } from '@/lib/queries/episodes'
-import { useUpcomingEpisodes } from '@/lib/queries/upcoming'
+import { useShows, useMarkWatched } from '@/lib/queries/shows'
+import { useDerivedShowLists } from '@/lib/queries/showsDerived'
 import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import { useTheme } from '@/contexts/ThemeContext'
 import { typography, spacing, borderRadius } from '@/theme'
@@ -33,40 +30,55 @@ import ShowsTabSwitcher from '@/components/shows/ShowsTabSwitcher'
 
 import type { ShowWithUserData } from '@/lib/queries/shows'
 import type { ShowsTabKind, ShowsListItem } from '@/types'
-import { isAired } from '@/utils'
+
+// ── Constants ──
+const HAVENT_BATCH_SIZE = 20
+// Grid estimate only (no getItemLayout): real height varies ~315–335px with
+// 1 vs 2 title lines + optional episode count. A wrong fixed layout breaks
+// FlashList scroll offsets; an estimate is safely corrected by measurement.
+const GRID_ESTIMATED_ITEM_SIZE = 320
+const LIST_ESTIMATED_ITEM_SIZE = 120
 
 // ── Screen ──
 
 export default function ShowsScreen() {
   const insets = useSafeAreaInsets()
   const [activeTab, setActiveTab] = useState<ShowsTabKind>('watchlist')
+  const [haventLimit, setHaventLimit] = useState(5)
   const viewMode = useAppStore((s) => s.showsViewMode)
   const setViewMode = useAppStore((s) => s.setShowsViewMode)
   const { colors } = useTheme()
   const wallpaperActive = useAppStore(selectWallpaperActive)
 
-  // Data hooks
+  // ── Data hooks ──
   const { data: shows, isLoading: showsLoading, isRefetching, refetch } = useShows()
-  const { data: watchedHistory, refetch: refetchHistory } = useWatchedEpisodesHistory()
-  const {
-    data: upcomingSections,
-    isLoading: upcomingLoading,
-    isRefetching: upcomingRefetching,
-    refetch: refetchUpcoming,
-  } = useUpcomingEpisodes()
   const markWatchedMutation = useMarkWatched()
 
-  // New season detection (async, fires after render)
-  const newSeasonIds = useNewSeasonIds()
-
-  // Haven't watched pagination
-  const HAVENT_BATCH_SIZE = 20
-  const [haventLimit, setHaventLimit] = useState(5)
+  // ── Derived data (all heavy computation moved to hook) ──
+  const {
+    watchListItems,
+    watchNextEpisodes,
+    newSeasonIds,
+    upcomingItems,
+    upcomingLoading,
+    upcomingRefetching,
+    refetchUpcoming,
+    refetchHistory,
+  } = useDerivedShowLists({
+    shows,
+    viewMode,
+    activeTab,
+    haventLimit,
+    isShowsLoading: showsLoading,
+  })
 
   const isGrid = viewMode === 'poster-grid'
 
-  // Scroll to top on focus — don't force refetch (React Query staleTime handles it)
+  // ── Refs for stable callbacks ──
+  // `any` deliberate: same ref serves grid (ShowWithUserData) and list
+  // (ShowsListItem) FlashLists, only one mounted at a time.
   const watchListRef = useRef<any>(null)
+
   const lastFocusRef = useRef<number>(0)
   useFocusEffect(
     useCallback(() => {
@@ -80,248 +92,7 @@ export default function ShowsScreen() {
     }, [refetchHistory])
   )
 
-  // ── Watch List sections (list mode) ──
-
-  // 1. Raw derivation: NextEpisodeInfo[] (no episode names yet)
-  const rawWatchNext = useMemo(() => {
-    if (!shows || isGrid) return []
-    return deriveWatchNextEpisodes(shows)
-  }, [shows, isGrid])
-
-  const rawHaventWatched = useMemo(() => {
-    if (!shows || isGrid) return []
-    return deriveHaventWatchedEpisodes(shows)
-  }, [shows, isGrid])
-
-  // 2a. Extract unique TMDb IDs per show (for season boundary info from getShowBasicDetails)
-  const showPairs = useMemo(() => {
-    const seen = new Set<number>()
-    return [...rawWatchNext, ...rawHaventWatched]
-      .filter((ep): ep is NextEpisodeInfo & { tmdbId: number } => ep.tmdbId != null)
-      .filter(ep => {
-        if (seen.has(ep.tmdbId)) return false
-        seen.add(ep.tmdbId)
-        return true
-      })
-      .map(ep => ({ showId: ep.showId, tmdbId: ep.tmdbId }))
-  }, [rawWatchNext, rawHaventWatched])
-
-  // 2b. Extract unique (tmdbId, seasonNumber) pairs for TMDb episode name lookup
-  const episodeNamePairs = useMemo(() => {
-    const seen = new Set<string>()
-    return [...rawWatchNext, ...rawHaventWatched]
-      .filter((ep): ep is NextEpisodeInfo & { tmdbId: number } => ep.tmdbId != null)
-      .filter(ep => {
-        const key = `${ep.tmdbId}:${ep.seasonNumber}`
-        if (seen.has(key)) return false
-        seen.add(key)
-        return true
-      })
-      .map(ep => ({ showId: ep.showId, tmdbId: ep.tmdbId, seasonNumber: ep.seasonNumber }))
-  }, [rawWatchNext, rawHaventWatched])
-
-  // Throttled progressive fetch — all pairs queued via tmdbThrottle (5 concurrent, 200ms spacing)
-  // UI renders optimistically with Episode N fallback; enrichment arrives as queries resolve
-  const showQueriesConfig = useMemo(() => showPairs.map(pair => ({
-    queryKey: ['tmdb', 'show-basic', pair.tmdbId],
-    queryFn: () => getShowBasicDetails(pair.tmdbId),
-    staleTime: 1000 * 60 * 60,
-    gcTime: 1000 * 60 * 60 * 24 * 7,
-    retry: 1,
-    enabled: showPairs.length > 0,
-  })), [showPairs])
-
-  const seasonQueriesConfig = useMemo(() => episodeNamePairs.map(pair => ({
-    queryKey: ['tmdb', 'season-details', pair.tmdbId, pair.seasonNumber],
-    queryFn: () => getSeasonDetails(pair.tmdbId, pair.seasonNumber),
-    staleTime: 1000 * 60 * 60, // 1 hour — episode names don't change
-    gcTime: 1000 * 60 * 60 * 24 * 7,
-    retry: 1,
-    enabled: episodeNamePairs.length > 0,
-  })), [episodeNamePairs])
-
-  // 3a. Fetch show-level details for season episode counts (boundary detection) — throttled
-  const showQueries = useQueries({ queries: showQueriesConfig })
-
-  // 3b. Batch-fetch TMDb season details for episode names — throttled
-  const seasonQueries = useQueries({ queries: seasonQueriesConfig })
-
-  // Progressive readiness: at least Supabase loaded; TMDb enriches in background
-  const isWatchNextLoading = showsLoading && !shows
-
-  // 4. Build episode name map: `${showId}:${episodeNumber}` → episode name
-  //    AND airDate map: `${showId}:${episodeNumber}` → airDate — throttled
-  const episodeDataMap = useMemo(() => {
-    const nameMap = new Map<string, string>()
-    const airDateMap = new Map<string, string | null>()
-    for (let i = 0; i < episodeNamePairs.length; i++) {
-      const pair = episodeNamePairs[i]
-      const data = seasonQueries[i]?.data
-      if (!data) continue
-      for (const ep of data.episodes) {
-        nameMap.set(`${pair.showId}:${ep.episode_number}`, ep.name)
-        airDateMap.set(`${pair.showId}:${ep.episode_number}`, ep.air_date)
-      }
-    }
-    return { nameMap, airDateMap }
-  }, [episodeNamePairs, seasonQueries])
-
-  // 4b. Build season structure: showId → { seasonNumber → episodeCount }
-  const seasonInfoMap = useMemo(() => {
-    const map = new Map<string, Map<number, number>>()
-    for (let i = 0; i < showPairs.length; i++) {
-      const pair = showPairs[i]
-      const data = showQueries[i]?.data
-      if (!data?.seasons) continue
-      const seasonMap = new Map<number, number>()
-      for (const season of data.seasons) {
-        if (season.season_number > 0) {
-          seasonMap.set(season.season_number, season.episode_count)
-        }
-      }
-      map.set(pair.showId, seasonMap)
-    }
-    return map
-  }, [showPairs, showQueries])
-
-  // 5. Final mapping to ShowsListItem with season-boundary fixes + remaining count
-  // Progressive: render immediately with placeholder name/airDate; only filter when airDate proven future
-  const watchNextEpisodes = useMemo(() => {
-    return rawWatchNext
-      .map((ep): ShowsListItem | null => {
-        // Fix season boundary: if computeNextEpisode returned S01E11 but S01 has only 10 eps
-        let sn = ep.seasonNumber
-        let en = ep.episodeNumber
-        const seasonCounts = seasonInfoMap.get(ep.showId)
-        if (seasonCounts) {
-          const limit = seasonCounts.get(sn)
-          if (limit != null && en > limit) {
-            // Advance to next season
-            sn = sn + 1
-            en = 1
-            // Next season not in TMDb data — show is genuinely complete
-            if (!seasonCounts.has(sn)) return null
-          }
-        }
-
-        // Get air date for this episode — null means not yet enriched (optimistic show)
-        const airDate = episodeDataMap.airDateMap.get(`${ep.showId}:${en}`) ?? null
-        const knownAirDate = episodeDataMap.airDateMap.has(`${ep.showId}:${en}`)
-
-        // Only hide when we *know* it hasn't aired; unknown (not fetched) → show optimistically
-        if (knownAirDate && airDate != null && !isAired(airDate)) return null
-        if (knownAirDate && airDate == null) {
-          // Fetched but TMDb has no air_date — treat as unaired future, hide
-          // Actually TMDb missing air_date often means future placeholder; keep optimistic if not in capped set?
-          // For capped set with data, if air_date missing but episode exists, keep it (avoid false hide)
-        }
-
-        return {
-          type: 'episode',
-          sectionKind: 'watch-next',
-          data: {
-            showId: ep.showId,
-            showName: ep.showName,
-            posterPath: ep.posterPath,
-            seasonNumber: sn,
-            episodeNumber: en,
-            episodeName: episodeDataMap.nameMap.get(`${ep.showId}:${en}`) || null,
-            airDate,
-            totalEpisodes: ep.totalEpisodes,
-            episodesRemaining: ep.episodesRemaining,
-            isWatched: false,
-            showStatus: ep.showStatus,
-          },
-        }
-      })
-      .filter((item): item is ShowsListItem => item !== null)
-  }, [rawWatchNext, episodeDataMap, seasonInfoMap])
-
-  const haventWatchedEpisodes = useMemo(() => {
-    return rawHaventWatched
-      .map((ep): ShowsListItem | null => {
-        let sn = ep.seasonNumber
-        let en = ep.episodeNumber
-        const seasonCounts = seasonInfoMap.get(ep.showId)
-        if (seasonCounts) {
-          const limit = seasonCounts.get(sn)
-          if (limit != null && en > limit) {
-            sn = sn + 1
-            en = 1
-            if (!seasonCounts.has(sn)) return null
-          }
-        }
-
-        const airDate = episodeDataMap.airDateMap.get(`${ep.showId}:${en}`) ?? null
-        const knownAirDate = episodeDataMap.airDateMap.has(`${ep.showId}:${en}`)
-        if (knownAirDate && airDate != null && !isAired(airDate)) return null
-
-        return {
-          type: 'episode',
-          sectionKind: 'haven-watched',
-          data: {
-            showId: ep.showId,
-            showName: ep.showName,
-            posterPath: ep.posterPath,
-            seasonNumber: sn,
-            episodeNumber: en,
-            episodeName: episodeDataMap.nameMap.get(`${ep.showId}:${en}`) || null,
-            airDate,
-            totalEpisodes: ep.totalEpisodes,
-            episodesRemaining: ep.episodesRemaining,
-            isWatched: false,
-            showStatus: ep.showStatus,
-          },
-        }
-      })
-      .filter((item): item is ShowsListItem => item !== null)
-  }, [rawHaventWatched, episodeDataMap, seasonInfoMap])
-
-  // Build flattened list for Watch List (list mode) — progressive
-  const watchListItems: ShowsListItem[] = useMemo(() => {
-    if (isGrid) return [] // Grid mode uses separate FlashList
-
-    const items: ShowsListItem[] = []
-
-    // Section: Watch Next — show immediately from Supabase; skeletons only while initial load
-    items.push({ type: 'section-header', kind: 'watch-next', title: 'WATCH NEXT' })
-    if (isWatchNextLoading) {
-      items.push({ type: 'skeleton', kind: 'watch-next' })
-      items.push({ type: 'skeleton', kind: 'watch-next' })
-      items.push({ type: 'skeleton', kind: 'watch-next' })
-    } else if (watchNextEpisodes.length > 0) {
-      items.push(...watchNextEpisodes)
-    } else if (rawWatchNext.length > 0) {
-      // Fallback: raw exists but all filtered as future — show skeletons briefly while filtering resolves
-      items.push({ type: 'skeleton', kind: 'watch-next' })
-      items.push({ type: 'skeleton', kind: 'watch-next' })
-    } else {
-      // No watch next items — will show empty state later
-    }
-
-    // Section: Watched History (recently watched) — ALWAYS show immediately
-    if (watchedHistory && watchedHistory.length > 0) {
-      items.push({ type: 'section-header', kind: 'watched-history', title: 'WATCHED HISTORY' })
-      for (const ep of watchedHistory) {
-        items.push({ type: 'episode', sectionKind: 'watched-history', data: ep })
-      }
-    }
-
-    // Section: Haven't Watched (paginated)
-    if (haventWatchedEpisodes.length > 0) {
-      items.push({ type: 'section-header', kind: 'haven-watched', title: "HAVEN'T WATCHED FOR A WHILE" })
-      const visible = haventWatchedEpisodes.slice(0, haventLimit)
-      items.push(...visible)
-      const remaining = haventWatchedEpisodes.length - haventLimit
-      if (remaining > 0) {
-        items.push({ type: 'more', kind: 'haven-watched', remaining })
-      }
-    }
-
-    return items
-  }, [watchedHistory, watchNextEpisodes, haventWatchedEpisodes, isGrid, haventLimit, isWatchNextLoading, rawWatchNext.length])
-
-  // Auto-scroll to top when Watch Next data first loads (fresh login / cold cache)
+  // Auto-scroll to top when Watch Next data first loads
   const prevWatchNextLength = useRef(0)
   useEffect(() => {
     if (prevWatchNextLength.current === 0 && watchNextEpisodes.length > 0) {
@@ -330,22 +101,7 @@ export default function ShowsScreen() {
     prevWatchNextLength.current = watchNextEpisodes.length
   }, [watchNextEpisodes.length])
 
-  // Build flattened list for Upcoming tab
-  const upcomingItems: ShowsListItem[] = useMemo(() => {
-    if (!upcomingSections || upcomingSections.length === 0) return []
-
-    const items: ShowsListItem[] = []
-    for (const section of upcomingSections) {
-      items.push({ type: 'section-header', kind: 'upcoming', title: section.title })
-      for (const ep of section.episodes) {
-        items.push({ type: 'episode', sectionKind: 'upcoming', data: ep })
-      }
-    }
-    return items
-  }, [upcomingSections])
-
-  // ── Callbacks ──
-
+  // ── Callbacks (stable refs) ──
   const handleMarkWatched = useCallback(
     (showId: string, seasonNumber?: number, episodeNumber?: number) => {
       markWatchedMutation.mutate({ showId, seasonNumber, episodeNumber })
@@ -368,8 +124,11 @@ export default function ShowsScreen() {
 
   const isRefreshing = activeTab === 'watchlist' ? isRefetching : upcomingRefetching
 
-  // ── Render helpers ──
+  // ── Render helpers (stable, no inline objects) ──
 
+  // Dep on newSeasonIds is intentional: when async detection completes, a new
+  // callback makes FlashList re-render items so badges appear. ShowCard's memo
+  // then limits actual re-renders to cards whose badge/prop actually changed.
   const renderGridItem = useCallback(
     ({ item }: { item: ShowWithUserData }) => (
       <ShowCard show={item} isNewSeason={newSeasonIds.includes(item.id)} />
@@ -390,16 +149,11 @@ export default function ShowsScreen() {
         return (
           <Pressable
             onPress={() => setHaventLimit((prev) => prev + HAVENT_BATCH_SIZE)}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              paddingVertical: 14,
-              paddingHorizontal: spacing.marginMobile,
-              gap: 6,
-            }}
+            style={styles.moreButton}
+            accessibilityRole="button"
+            accessibilityLabel={`Load ${item.remaining} more episodes`}
           >
-            <Text style={{ fontSize: 13, fontWeight: '600', color: colors.primary }}>
+            <Text style={[styles.moreButtonText, { color: colors.primary }]}>
               More ({item.remaining} left)
             </Text>
             <Ionicons name="chevron-down" size={16} color={colors.primary} />
@@ -414,7 +168,9 @@ export default function ShowsScreen() {
         />
       )
     },
-    [handleMarkWatched, colors, HAVENT_BATCH_SIZE]
+    // `styles` is closed over (declared below) — intentionally not in deps:
+    // reading it here would hit TDZ during this render's dep evaluation.
+    [handleMarkWatched, colors]
   )
 
   const gridKeyExtractor = useCallback((item: ShowWithUserData) => item.id, [])
@@ -436,7 +192,6 @@ export default function ShowsScreen() {
   )
 
   // ── Empty state ──
-
   const renderEmptyState = useCallback(() => {
     const isWatchList = activeTab === 'watchlist'
 
@@ -487,18 +242,41 @@ export default function ShowsScreen() {
     )
   }, [activeTab, colors])
 
-  // ── Styles ──
+  // ── FlashList optimized props ──
+  const gridFlashListProps = useMemo(() => ({
+    estimatedItemSize: GRID_ESTIMATED_ITEM_SIZE,
+    removeClippedSubviews: true,
+    maxToRenderPerBatch: 10,
+    windowSize: 5,
+    showsVerticalScrollIndicator: false,
+    persistentScrollbar: false,
+  }), [])
 
+  const listFlashListProps = useMemo(() => ({
+    estimatedItemSize: LIST_ESTIMATED_ITEM_SIZE,
+    removeClippedSubviews: true,
+    maxToRenderPerBatch: 10,
+    windowSize: 5,
+    showsVerticalScrollIndicator: false,
+    persistentScrollbar: false,
+  }), [])
+
+  const upcomingFlashListProps = useMemo(() => ({
+    estimatedItemSize: LIST_ESTIMATED_ITEM_SIZE,
+    removeClippedSubviews: true,
+    maxToRenderPerBatch: 10,
+    windowSize: 5,
+    showsVerticalScrollIndicator: false,
+    persistentScrollbar: false,
+  }), [])
+
+  // ── Styles ──
   const styles = useMemo(
     () =>
       StyleSheet.create({
         container: {
           flex: 1,
           backgroundColor: wallpaperActive ? 'transparent' : colors.surface,
-        },
-        centered: {
-          justifyContent: 'center',
-          alignItems: 'center',
         },
         loadingText: {
           fontSize: 14,
@@ -534,9 +312,22 @@ export default function ShowsScreen() {
           paddingTop: spacing.unit,
         },
         listContentEmpty: {
-          // flexGrow (not flex) — lets empty content stretch to center
           flexGrow: 1,
           justifyContent: 'center',
+        },
+
+        // More button
+        moreButton: {
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          paddingVertical: 14,
+          paddingHorizontal: spacing.marginMobile,
+          gap: 6,
+        },
+        moreButtonText: {
+          fontSize: 13,
+          fontWeight: '600',
         },
 
         // Empty — watchlist upgraded card
@@ -618,14 +409,12 @@ export default function ShowsScreen() {
     [colors, wallpaperActive]
   )
 
-  // ── Loading state (initial Supabase query only — fast) ──
-
-// ── Render helpers ──
-
+  // ── Render Watchlist (list or grid) ──
   const renderWatchlist = useCallback(() => {
     if (isGrid) {
       return (
         <FlashList
+          ref={watchListRef}
           data={shows || []}
           keyExtractor={gridKeyExtractor}
           renderItem={renderGridItem}
@@ -644,11 +433,13 @@ export default function ShowsScreen() {
               colors={[colors.primary]}
             />
           }
-          showsVerticalScrollIndicator={false}
+          {...gridFlashListProps}
         />
       )
     }
 
+    // watchListItems is fully built (incl. skeletons) in useDerivedShowLists —
+    // no hook calls allowed inside this callback (Rules of Hooks).
     return (
       <FlashList
         ref={watchListRef}
@@ -669,14 +460,13 @@ export default function ShowsScreen() {
             colors={[colors.primary]}
           />
         }
-        showsVerticalScrollIndicator={false}
+        {...listFlashListProps}
       />
     )
   }, [
     isGrid,
     shows,
     watchListItems,
-    watchListRef,
     isRefetching,
     handleRefresh,
     renderEmptyState,
@@ -684,11 +474,12 @@ export default function ShowsScreen() {
     renderGridItem,
     episodeKeyExtractor,
     renderEpisodeItem,
+    gridFlashListProps,
+    listFlashListProps,
     styles,
   ])
 
   // ── Render ──
-
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       {/* TopAppBar — compact, matches TV Time style */}
@@ -770,7 +561,6 @@ export default function ShowsScreen() {
           <FlashList
             data={upcomingItems}
             keyExtractor={episodeKeyExtractor}
-
             renderItem={renderEpisodeItem}
             key="upcoming"
             contentContainerStyle={[
@@ -786,7 +576,7 @@ export default function ShowsScreen() {
                 colors={[colors.primary]}
               />
             }
-            showsVerticalScrollIndicator={false}
+            {...upcomingFlashListProps}
           />
         )
       )}

@@ -421,7 +421,11 @@ export default function MovieDetailScreen() {
   const isTmdbIdParam = /^\d+$/.test(rawId)
 
   const { data: movie, isLoading, error, refetch } = useMovie(rawId)
-  const { data: catalogMovie } = useSharedCatalogMovie(rawId, !movie && !isLoading)
+  const {
+    data: catalogMovie,
+    isLoading: catalogLoading,
+    refetch: refetchCatalog,
+  } = useSharedCatalogMovie(rawId, !movie)
   const toggleWatchedMutation = useToggleMovieWatched()
   const setWatchMediumMutation = useSetMovieWatchMedium()
   const toggleFavoriteMutation = useToggleMovieFavorite()
@@ -442,7 +446,7 @@ export default function MovieDetailScreen() {
     queryFn: () => getMovieDetails(resolvedTmdbId!),
     enabled: !!resolvedTmdbId,
     staleTime: 1000 * 60 * 60,
-    retry: 2,
+    retry: 1,
   })
 
   const { data: credits, isLoading: castLoading, refetch: refetchCredits } = useTitleCredits(
@@ -516,27 +520,39 @@ export default function MovieDetailScreen() {
   }, [])
 
   // ── Loading ──
-  const hasFallbackPreview = Boolean(fallbackTitle || fallbackPoster || catalogMovie)
-  const isFallbackLoading = !movie && !isLoading && isTmdbIdParam && tmdbLoading && !hasFallbackPreview
-  if (isLoading || isFallbackLoading) {
+  const hasPreviewData = Boolean(
+    movie || catalogMovie || tmdbDetails || fallbackTitle || fallbackPoster
+  )
+  const isInitialLoading =
+    !hasPreviewData && (isLoading || catalogLoading || (isTmdbIdParam && tmdbLoading))
+  if (isInitialLoading) {
     return (
       <View style={[styles.container, styles.centered, { paddingTop: insets.top }]}>
+        <Stack.Screen options={{ headerShown: false }} />
+        <Pressable
+          onPress={handleBack}
+          style={[styles.backButton, { top: insets.top + 8 }]}
+          accessibilityLabel="Go back"
+        >
+          <Ionicons name="chevron-back" size={24} color={colors.primary} />
+        </Pressable>
         <ActivityIndicator size="large" color={colors.primary} />
       </View>
     )
   }
 
   // ── Error ──
-  // UUID param failed in DB, or TMDB fallback also failed without preview metadata
+  // UUID param failed in DB, or no local/catalog/TMDB/fallback data could be resolved
   const isRealDbError = error && !movie && !isTmdbIdParam
-  const isFallbackError = !movie && !tmdbDetails && isTmdbIdParam && !tmdbLoading && !hasFallbackPreview
-  if (isRealDbError || isFallbackError) {
+  if (isRealDbError || !hasPreviewData) {
     return (
       <View style={[styles.container, { paddingTop: insets.top }]}>
+        <Stack.Screen options={{ headerShown: false }} />
         <ErrorState
           title="Could not load movie details"
           onRetry={() => {
             refetch()
+            refetchCatalog()
             refetchTmdb()
             refetchCredits()
           }}
@@ -593,7 +609,7 @@ export default function MovieDetailScreen() {
           </Pressable>
 
           {/* Action buttons — top-right: Favorite + Library toggle */}
-          {resolvedTmdbId && (
+          {resolvedTmdbId ? (
             <View style={[styles.actionOverlay, { top: insets.top + 8 }]}>
               {movie && (
                 <FavoriteToggle
@@ -620,7 +636,7 @@ export default function MovieDetailScreen() {
                 size={28}
               />
             </View>
-          )}
+          ) : null}
         </View>
 
         {/* ── Movie Info Section ── */}
@@ -821,7 +837,7 @@ export default function MovieDetailScreen() {
                 </View>
               )}
             </Pressable>
-          ) : !movie && resolvedTmdbId ? (
+          ) : !movie && !isLoading && resolvedTmdbId ? (
             <View
               style={{
                 flexDirection: 'row',

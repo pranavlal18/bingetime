@@ -1,6 +1,6 @@
 // ─── ShowListItem — thumbnail + title + progress + episode info ───
 
-import { useRef, useCallback, useMemo } from 'react'
+import { memo, useRef, useCallback, useMemo } from 'react'
 import {
   View,
   Text,
@@ -24,7 +24,7 @@ interface ShowListItemProps {
   isNewSeason?: boolean
 }
 
-export default function ShowListItem({ show, onMarkWatched, isNewSeason = false }: ShowListItemProps) {
+const ShowListItem = memo(function ShowListItem({ show, onMarkWatched, isNewSeason = false }: ShowListItemProps) {
   const { colors } = useTheme()
   const swipeableRef = useRef<Swipeable>(null)
 
@@ -181,6 +181,7 @@ export default function ShowListItem({ show, onMarkWatched, isNewSeason = false 
               style={styles.thumbnail}
               contentFit="cover"
               cachePolicy="memory-disk"
+              transition={200}
             />
           ) : (
             <View style={styles.thumbnailPlaceholder}>
@@ -243,5 +244,7 @@ export default function ShowListItem({ show, onMarkWatched, isNewSeason = false 
       </Pressable>
     </Swipeable>
   )
-}
+})
+
+export default ShowListItem
 

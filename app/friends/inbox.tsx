@@ -4,8 +4,10 @@ import { Stack, router } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Image } from 'expo-image'
 import { Ionicons } from '@expo/vector-icons'
+import { useQueryClient } from '@tanstack/react-query'
 import { useTheme } from '@/contexts/ThemeContext'
 import { getImageUrl } from '@/lib/tmdb'
+import { prefetchTitleDetails } from '@/lib/queries/prefetch'
 import {
   useDeleteRecommendation,
   useMarkRecommendationSeen,
@@ -20,6 +22,7 @@ export default function RecommendationsInboxScreen() {
   const { colors } = useTheme()
   const wallpaperActive = useAppStore(selectWallpaperActive)
   const insets = useSafeAreaInsets()
+  const queryClient = useQueryClient()
   const { data: items, isLoading, refetch } = useRecommendationsInbox()
   const markSeen = useMarkRecommendationSeen()
   const deleteRec = useDeleteRecommendation()
@@ -77,6 +80,15 @@ export default function RecommendationsInboxScreen() {
                 onPress={() => {
                   hapticLight()
                   if (isUnread) markSeen.mutate(rec.id)
+                  if (!rec.tmdb_id) {
+                    Toast.show({ type: 'error', text1: 'Title details unavailable' })
+                    return
+                  }
+                  prefetchTitleDetails(
+                    rec.media_type === 'show' ? 'tv' : 'movie',
+                    rec.tmdb_id,
+                    queryClient
+                  )
                   router.push({
                     pathname: rec.media_type === 'show' ? '/show/[id]' : '/movie/[id]',
                     params: {

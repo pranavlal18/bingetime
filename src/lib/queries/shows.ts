@@ -39,13 +39,16 @@ function mapRow(row: any): ShowWithUserData {
 
 // ── Fetch all shows (with user data join) ───
 
-async function fetchShows(
-  userId: string,
-  queryClient?: QueryClient
-): Promise<ShowWithUserData[]> {
+async function fetchShows(userId: string): Promise<ShowWithUserData[]> {
+  // Main library query + watched-episode rows run in PARALLEL (previously
+  // sequential: two round trips before first paint). The watched query is
+  // not IN-filtered by show id (ids unknown until the main query lands);
+  // the counts map below is only consulted for library shows, so rows for
+  // since-removed shows are simply ignored. Correctness is unchanged.
+  //
   // Query from user_shows (user's library) with join to shows
   // This ensures ALL shows in user's library are returned, not just is_watchlist=true
-  let query = supabase
+  const showsPromise = supabase
     .from('user_shows')
     .select(`
       episodes_seen,
@@ -69,7 +72,13 @@ async function fetchShows(
     `)
     .eq('user_id', userId)
 
-  const { data, error } = await query
+  const watchedPromise = supabase
+    .from('user_episodes')
+    .select('show_id')
+    .eq('watched', true)
+    .eq('user_id', userId)
+
+  const [{ data, error }, { data: watchedEps }] = await Promise.all([showsPromise, watchedPromise])
 
   if (__DEV__) console.log('🔍 [fetchShows] Query result:', { dataLength: data?.length, error: error?.message })
 
@@ -110,15 +119,9 @@ async function fetchShows(
   // Uses Math.max to NEVER decrease the counter:
   //   - Imported shows (counter > 0, no user_episodes rows) → protected
   //   - Toggled shows (counter = 0, user_episodes rows exist) → fixed
-  const showIds = result.map((s) => s.id)
-  if (showIds.length > 0) {
-    const { data: watchedEps } = await supabase
-      .from('user_episodes')
-      .select('show_id')
-      .eq('watched', true)
-      .eq('user_id', userId)
-      .in('show_id', showIds)
-
+  // Watched rows were fetched in parallel above (see fetchShows head) —
+  // no second sequential round trip here.
+  if (result.length > 0) {
     const counts = new Map<string, number>()
     for (const row of watchedEps ?? []) {
       counts.set(row.show_id, (counts.get(row.show_id) ?? 0) + 1)
@@ -136,49 +139,18 @@ async function fetchShows(
       }
     }
     if (drift.length > 0) {
-      const { error: syncError } = await supabase
+      // Persist corrections in the BACKGROUND — never await a write inside a
+      // queryFn. The returned `result` already carries corrected counts in
+      // memory (mutated above), so first paint is accurate; no manual cache
+      // patching needed. Other caches (continue-watching, detail) reconcile
+      // on their own refetch/invalidation. If the app is killed before this
+      // lands, next launch re-detects the same drift and retries (self-healing).
+      void supabase
         .from('user_shows')
         .upsert(drift, { onConflict: 'show_id,user_id' })
-      if (syncError && __DEV__) console.warn('[fetchShows] episodes_seen sync failed:', syncError.message)
-
-      // Also patch the caches so the UI is consistent
-      if (queryClient) {
-        // Patch the main list cache
-        const listCached = queryClient.getQueryData<ShowWithUserData[]>(showKeys.list(userId))
-        if (listCached) {
-          const listMap = new Map(result.map((s) => [s.id, s.episodes_seen]))
-          let listChanged = false
-          const listUpdated = listCached.map((s) => {
-            const fixed = listMap.get(s.id)
-            if (fixed !== undefined && fixed !== s.episodes_seen) {
-              listChanged = true
-              return { ...s, episodes_seen: fixed }
-            }
-            return s
-          })
-          if (listChanged) {
-            queryClient.setQueryData(showKeys.list(userId), listUpdated)
-          }
-        }
-
-        // Patch the continue-watching cache
-        const cwCached = queryClient.getQueryData<ShowWithUserData[]>(showKeys.continueWatching(userId))
-        if (cwCached) {
-          const cwMap = new Map(result.map((s) => [s.id, s.episodes_seen]))
-          let cwChanged = false
-          const cwUpdated = cwCached.map((s) => {
-            const fixed = cwMap.get(s.id)
-            if (fixed !== undefined && fixed !== s.episodes_seen) {
-              cwChanged = true
-              return { ...s, episodes_seen: fixed }
-            }
-            return s
-          })
-          if (cwChanged) {
-            queryClient.setQueryData(showKeys.continueWatching(userId), cwUpdated)
-          }
-        }
-      }
+        .then(({ error: syncError }) => {
+          if (syncError && __DEV__) console.warn('[fetchShows] episodes_seen sync failed:', syncError.message)
+        })
     }
   }
 
@@ -188,13 +160,12 @@ async function fetchShows(
 
 export function useShows() {
   const { user } = useAuth()
-  const queryClient = useQueryClient()
 
   return useQuery({
     queryKey: showKeys.list(user?.id ?? ''),
     queryFn: ({ queryKey }) => {
       const [, , userId] = queryKey as unknown as [string, string, string]
-      return fetchShows(userId, queryClient)
+      return fetchShows(userId)
     },
     staleTime: 1000 * 60 * 2, // 2 min
     enabled: !!user,
@@ -286,7 +257,23 @@ export function useShow(id: string) {
     queryKey: showKeys.detail(id),
     queryFn: () => fetchShow(id, user?.id ?? '', queryClient),
     staleTime: 1000 * 60 * 2,
+    retry: 1,
     enabled: !!user && !!id,
+    placeholderData: () => {
+      if (!user || !id) return undefined
+      const lists = [
+        queryClient.getQueryData<ShowWithUserData[]>(showKeys.list(user.id)),
+        queryClient.getQueryData<ShowWithUserData[]>(showKeys.continueWatching(user.id)),
+      ]
+      for (const cached of lists) {
+        if (!cached) continue
+        const found = cached.find(
+          (s) => s.id === id || (s.tmdb_id != null && String(s.tmdb_id) === id)
+        )
+        if (found) return found
+      }
+      return undefined
+    },
   })
 }
 
@@ -316,6 +303,7 @@ export function useSharedCatalogShow(id: string, enabled = true) {
     queryKey: ['shows', 'catalog', id],
     queryFn: () => fetchSharedCatalogShow(id),
     staleTime: 1000 * 60 * 10,
+    retry: 1,
     enabled: !!user && !!id && enabled,
   })
 }
@@ -819,17 +807,18 @@ export function isHaventWatched(show: ShowWithUserData): boolean {
  *
  * Runs independently — does NOT block initial render.
  */
-export function useNewSeasonIds(): string[] {
+export function useNewSeasonIds(shows: ShowWithUserData[] | undefined): string[] {
   const { user } = useAuth()
-  const queryClient = useQueryClient()
 
   const { data } = useQuery({
     queryKey: ['shows', 'new-season-ids', user?.id],
     queryFn: async () => {
-      if (!user) return []
-
-      const shows = queryClient.getQueryData<ShowWithUserData[]>(showKeys.list(user.id))
-      if (!shows) return []
+      // `shows` is passed in by the caller and the query is only enabled
+      // once it exists (see `enabled` below). Previously this read the
+      // shows-list cache via getQueryData — on cold start that cache was
+      // often still empty, so detection returned [] and that empty result
+      // was then cached for the full staleTime (1h), hiding badges.
+      if (!user || !shows) return []
 
       // Only check shows being watched that aren't complete
       const candidates = shows.filter(s =>
@@ -871,7 +860,9 @@ export function useNewSeasonIds(): string[] {
       return newSeasonIds
     },
     staleTime: 1000 * 60 * 60, // 1 hour
-    enabled: !!user,
+    // Gate on shows actually being present — this is what fixes the
+    // cold-start race where an empty-cache [] got cached for 1h.
+    enabled: !!user && shows !== undefined,
   })
 
   return data ?? []

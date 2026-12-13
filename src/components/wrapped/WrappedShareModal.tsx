@@ -16,6 +16,20 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { captureRef } from 'react-native-view-shot'
 import * as Sharing from 'expo-sharing'
+
+// expo-media-library has no web implementation: a static import throws
+// "Cannot find native module 'ExpoMediaLibraryNext'" on web at load time and
+// crashes the whole Wrapped screen. Load it lazily on native only — the web
+// share/save handlers below already fall back to downloading the PNG.
+type MediaLibraryModule = typeof import('expo-media-library')
+let mediaLibrary: MediaLibraryModule | null = null
+if (Platform.OS !== 'web') {
+  try {
+    mediaLibrary = require('expo-media-library') as MediaLibraryModule
+  } catch {
+    mediaLibrary = null
+  }
+}
 import type { WrappedStats } from '@/lib/queries/wrapped'
 import type { PersonaResult, SlideKind } from '@/lib/wrapped/logic'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
@@ -34,19 +48,6 @@ interface WrappedShareModalProps {
 interface StatusMessage {
   kind: 'success' | 'error' | 'info'
   text: string
-}
-
-// Imported lazily on purpose: expo-media-library's root entry statically pulls
-// the native-only ExpoMediaLibraryNext module, which throws on web at module
-// load. Expo Router validates the whole route tree in dev, so a top-level
-// import crashes the web app even though saving is native-only.
-type MediaLibraryModule = typeof import('expo-media-library')
-let mediaLibraryCache: MediaLibraryModule | null = null
-function getMediaLibrary(): MediaLibraryModule {
-  if (!mediaLibraryCache) {
-    mediaLibraryCache = require('expo-media-library') as MediaLibraryModule
-  }
-  return mediaLibraryCache
 }
 
 export function WrappedShareModal({
@@ -158,8 +159,12 @@ export function WrappedShareModal({
         setStatus({ kind: 'success', text: 'Story image downloaded' })
         return
       }
-      const { requestPermissionsAsync, Asset } = getMediaLibrary()
-      const perm = await requestPermissionsAsync(true, ['photo'])
+      const ml = mediaLibrary
+      if (!ml) {
+        setStatus({ kind: 'error', text: 'Saving to Photos is not available on this device' })
+        return
+      }
+      const perm = await ml.requestPermissionsAsync(true, ['photo'])
       if (!perm.granted) {
         setStatus({
           kind: 'info',
@@ -168,7 +173,7 @@ export function WrappedShareModal({
         return
       }
       const uri = await captureStoryUri()
-      await Asset.create(uri)
+      await ml.Asset.create(uri)
       hapticSuccess()
       setStatus({ kind: 'success', text: 'Saved to Photos' })
     } catch (err: any) {

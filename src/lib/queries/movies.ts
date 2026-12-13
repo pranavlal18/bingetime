@@ -158,6 +158,7 @@ export function useSharedCatalogMovie(id: string, enabled = true) {
     queryKey: ['movies', 'catalog', id],
     queryFn: () => fetchSharedCatalogMovie(id),
     staleTime: 1000 * 60 * 10,
+    retry: 1,
     enabled: !!user && !!id && enabled,
   })
 }
@@ -170,12 +171,15 @@ export function useMovie(id: string) {
     queryKey: movieKeys.detail(id),
     queryFn: () => fetchMovie(id, user?.id ?? ''),
     staleTime: 1000 * 60 * 5,
-    enabled: !!user,
+    retry: 1,
+    enabled: !!user && !!id,
     placeholderData: () => {
-      if (!user) return undefined
+      if (!user || !id) return undefined
       const cached = queryClient.getQueryData<MovieWithUserData[]>(movieKeys.list(user.id))
       if (cached) {
-        const found = cached.find((m) => m.id === id)
+        const found = cached.find(
+          (m) => m.id === id || (m.tmdb_id != null && String(m.tmdb_id) === id)
+        )
         if (found) return found
       }
       return undefined

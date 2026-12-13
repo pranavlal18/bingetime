@@ -10,8 +10,10 @@ import {
   ActivityIndicator,
   Dimensions,
   Linking,
+  Image as RNImage,
 } from 'react-native'
 import { Image } from 'expo-image'
+import { LinearGradient } from 'expo-linear-gradient'
 import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
 import { hapticLight } from '@/utils/haptics'
@@ -37,7 +39,7 @@ import {
 } from '@/lib/queries/friends'
 import { useSharedLists, useSharedListUnreadCounts } from '@/lib/queries/sharedLists'
 import { useChatThreads } from '@/lib/queries/chats'
-import { isWrappedFeatured, wrappedYearFor } from '@/lib/wrapped/logic'
+import { getPersona, isWrappedFeatured, wrappedYearFor } from '@/lib/wrapped/logic'
 import WrappedPromoCard from '@/components/wrapped/WrappedPromoCard'
 import SkeletonBlock from '@/components/skeletons/SkeletonBlock'
 import { useTheme } from '@/contexts/ThemeContext'
@@ -123,12 +125,14 @@ const SectionHeader = memo(function SectionHeader({
   icon,
   iconColor,
   count,
+  actionLabel,
   onPress,
 }: {
   title: string
   icon?: keyof typeof Ionicons.glyphMap
   iconColor?: string
   count?: number
+  actionLabel?: string
   onPress?: () => void
 }) {
   const { colors } = useTheme()
@@ -165,11 +169,18 @@ const SectionHeader = memo(function SectionHeader({
               color: colors.outlineVariant,
             }}
           >
-            {count}
+            • {count}
           </Text>
         )}
       </View>
-      <Ionicons name="chevron-forward" size={16} color={colors.outlineVariant} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+        {actionLabel && (
+          <Text style={{ fontFamily: 'Inter', fontSize: 13, fontWeight: '500', color: colors.onSurfaceVariant }}>
+            {actionLabel}
+          </Text>
+        )}
+        <Ionicons name="chevron-forward" size={16} color={colors.outlineVariant} />
+      </View>
     </Pressable>
   )
 })
@@ -290,8 +301,10 @@ const StatMiniCard = memo(function StatMiniCard({
         <Text
           style={{
             fontFamily: 'Inter',
-            fontSize: 13,
-            fontWeight: '500',
+            fontSize: 11,
+            fontWeight: '700',
+            letterSpacing: 0.9,
+            textTransform: 'uppercase' as const,
             color: colors.secondary,
           }}
           numberOfLines={1}
@@ -618,6 +631,25 @@ export default function ProfileScreen() {
     return lead ? [lead.profile_path as string] : []
   }, [credits])
 
+  const persona = useMemo(
+    () => (wrappedStats && wrappedStats.totals.total_seconds > 0 ? getPersona(wrappedStats) : null),
+    [wrappedStats]
+  )
+
+  const collagePaths = useMemo(() => {
+    const paths: string[] = []
+    for (const s of libraryShows) if (s.poster_path) paths.push(s.poster_path)
+    if (paths.length < 3 && movies) {
+      for (const m of movies) if (m.poster_path) paths.push(m.poster_path)
+    }
+    return paths.slice(0, 3)
+  }, [libraryShows, movies])
+
+  const bellUnreadCount =
+    (friendships ?? []).filter((f) => f.direction === 'incoming').length +
+    (inbox ?? []).filter((r) => !r.seen_at).length +
+    chatThreads.reduce((sum, t) => sum + (t.unread_count || 0), 0)
+
   const isLoading_ = statsLoading || showsLoading || moviesLoading || authLoading
 
   // Launch the gallery picker for a custom pfp (crop happens in AvatarCropModal)
@@ -651,16 +683,20 @@ export default function ProfileScreen() {
         // User Header
         userHeader: {
           alignItems: 'center',
-          paddingVertical: 32,
+          paddingTop: 54,
+          paddingBottom: 18,
           paddingHorizontal: 20,
         },
         settingsGear: {
           position: 'absolute',
-          top: 32,
-          right: 20,
-          width: 40,
-          height: 40,
-          borderRadius: 20,
+          top: 14,
+          right: 16,
+          width: 44,
+          height: 44,
+          borderRadius: 22,
+          backgroundColor: 'rgba(255,255,255,0.08)',
+          borderWidth: 1,
+          borderColor: 'rgba(255,255,255,0.16)',
           justifyContent: 'center',
           alignItems: 'center',
         },
@@ -699,16 +735,16 @@ export default function ProfileScreen() {
         userName: {
           fontFamily: 'Inter',
           fontSize: 24,
-          fontWeight: '600',
+          fontWeight: '700',
           color: colors.onSurface,
-          marginBottom: 4,
+          marginBottom: 2,
         },
         userBadge: {
           fontFamily: 'Inter',
-          fontSize: 14,
-          fontWeight: '600',
+          fontSize: 13,
+          fontWeight: '500',
           letterSpacing: 0.01,
-          color: colors.onSurfaceVariant,
+          color: colors.secondary,
         },
         // Bento Stats Grid
         statsGrid: {
@@ -837,8 +873,77 @@ export default function ProfileScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        {/* ── Blurred poster collage header ── */}
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 264,
+            overflow: 'hidden',
+            flexDirection: 'row',
+            backgroundColor: colors.surfaceContainerLow,
+          }}
+        >
+          {collagePaths.map((p, i) => (
+            <RNImage
+              key={i}
+              source={{ uri: getImageUrl(p, 'w185')! }}
+              blurRadius={18}
+              resizeMode="cover"
+              style={{ flex: 1, height: '100%', opacity: 0.55, transform: [{ scale: 1.25 }] }}
+            />
+          ))}
+          <LinearGradient
+            colors={['transparent', 'transparent', colors.background]}
+            locations={[0, 0.45, 1]}
+            style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
+          />
+        </View>
+
         {/* ── User Header ── */}
         <View style={styles.userHeader}>
+          <Pressable
+            onPress={() => {
+              hapticLight()
+              router.push('/friends/inbox' as any)
+            }}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Notifications inbox"
+            style={{
+              position: 'absolute',
+              top: 14,
+              left: 16,
+              width: 44,
+              height: 44,
+              borderRadius: 22,
+              backgroundColor: 'rgba(255,255,255,0.08)',
+              borderWidth: 1,
+              borderColor: 'rgba(255,255,255,0.16)',
+              justifyContent: 'center',
+              alignItems: 'center',
+            }}
+          >
+            <Ionicons name="notifications-outline" size={21} color="#ffffff" />
+            {bellUnreadCount > 0 && (
+              <View
+                style={{
+                  position: 'absolute',
+                  top: 9,
+                  right: 10,
+                  width: 8,
+                  height: 8,
+                  borderRadius: 4,
+                  backgroundColor: '#c4b5fd',
+                  borderWidth: 1.5,
+                  borderColor: 'rgba(12,10,18,0.9)',
+                }}
+              />
+            )}
+          </Pressable>
           <Pressable
             style={styles.settingsGear}
             onPress={() => {
@@ -849,15 +954,26 @@ export default function ProfileScreen() {
             accessibilityRole="button"
             accessibilityLabel="Settings"
           >
-            <Ionicons name="settings-outline" size={24} color={colors.onSurface} />
+            <Ionicons name="settings-outline" size={21} color="#ffffff" />
           </Pressable>
           <Pressable
-            style={styles.avatarRing}
             onPress={handleChangeAvatar}
             accessibilityRole="button"
             accessibilityLabel="Change profile picture"
           >
-            <View style={styles.avatarContainer}>
+          <LinearGradient
+            colors={['#f5d9a0', '#e3ac55', '#9a7bd8', '#c4b5fd']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={{
+              width: 96,
+              height: 96,
+              borderRadius: 48,
+              padding: 3,
+              marginBottom: 14,
+            }}
+          >
+            <View style={[styles.avatarContainer, { flex: 1, borderWidth: 2, borderColor: colors.background }]}>
               {customAvatarUri && !customFailed ? (
                 <Image
                   source={{ uri: customAvatarUri }}
@@ -907,6 +1023,7 @@ export default function ProfileScreen() {
             >
               <Ionicons name="pencil" size={14} color="#15121b" />
             </View>
+          </LinearGradient>
           </Pressable>
           <Text style={styles.userName}>
             {displayName || myProfile?.display_name || user?.email?.split('@')[0] || 'Alex Thorne'}
@@ -914,14 +1031,45 @@ export default function ProfileScreen() {
           <Text style={styles.userBadge}>
             {myProfile?.username ? `@${myProfile.username}` : (user?.email || 'Premium Member')}
           </Text>
+          {persona && (
+            <LinearGradient
+              colors={['#c99a4a', '#8b5cf6']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={{ borderRadius: 999, padding: 1.2, marginTop: 12 }}
+            >
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 5,
+                  backgroundColor: colors.surfaceContainerLow,
+                  borderRadius: 999,
+                  paddingVertical: 6,
+                  paddingHorizontal: 14,
+                }}
+              >
+                <Ionicons name={persona.icon} size={13} color="#e3ac55" />
+                <Text
+                  style={{
+                    fontFamily: 'Inter',
+                    fontSize: 11,
+                    fontWeight: '800',
+                    letterSpacing: 1.1,
+                    color: '#eec27c',
+                  }}
+                >
+                  {persona.title.toUpperCase()}
+                </Text>
+              </View>
+            </LinearGradient>
+          )}
         </View>
 
         {/* ── Social & Collab Quick Strip ── */}
         {(() => {
           const acceptedCount = (friendships ?? []).filter((f) => f.direction === 'accepted').length
           const pendingReqCount = (friendships ?? []).filter((f) => f.direction === 'incoming').length
-          const unreadRecsCount = (inbox ?? []).filter((r) => !r.seen_at).length
-          const unreadChatsCount = chatThreads.reduce((sum, t) => sum + (t.unread_count || 0), 0)
           const unreadListChatsCount = Object.values(listUnreads).reduce((a, b) => a + b, 0)
           const listsCount = sharedLists?.length ?? 0
           return (
@@ -941,22 +1089,22 @@ export default function ProfileScreen() {
                 style={{
                   flex: 1,
                   backgroundColor: colors.surfaceContainer,
-                  borderRadius: 14,
-                  paddingVertical: 12,
-                  paddingHorizontal: 12,
+                  borderRadius: 16,
+                  paddingVertical: 14,
+                  paddingHorizontal: 16,
                   borderWidth: 1,
-                  borderColor: 'rgba(255,255,255,0.06)',
+                  borderColor: 'rgba(227,172,85,0.30)',
                   flexDirection: 'row',
                   alignItems: 'center',
-                  gap: 8,
+                  gap: 12,
                 }}
               >
-                <Ionicons name="people-outline" size={18} color={colors.primary} />
+                <Ionicons name="people-outline" size={27} color="#e3ac55" />
                 <View style={{ flex: 1 }}>
-                  <Text style={{ fontFamily: 'Inter', fontSize: 13, fontWeight: '700', color: colors.onSurface }}>
+                  <Text style={{ fontFamily: 'Inter', fontSize: 16, fontWeight: '700', color: colors.onSurface }}>
                     Friends
                   </Text>
-                  <Text style={{ fontFamily: 'Inter', fontSize: 11, color: colors.onSurfaceVariant }}>
+                  <Text style={{ fontFamily: 'Inter', fontSize: 12, color: colors.onSurfaceVariant }}>
                     {acceptedCount} added
                   </Text>
                 </View>
@@ -977,22 +1125,22 @@ export default function ProfileScreen() {
                 style={{
                   flex: 1,
                   backgroundColor: colors.surfaceContainer,
-                  borderRadius: 14,
-                  paddingVertical: 12,
-                  paddingHorizontal: 12,
+                  borderRadius: 16,
+                  paddingVertical: 14,
+                  paddingHorizontal: 16,
                   borderWidth: 1,
-                  borderColor: 'rgba(255,255,255,0.06)',
+                  borderColor: 'rgba(139,92,246,0.38)',
                   flexDirection: 'row',
                   alignItems: 'center',
-                  gap: 8,
+                  gap: 12,
                 }}
               >
-                <Ionicons name="list-outline" size={18} color={colors.primary} />
+                <Ionicons name="list-outline" size={27} color={colors.primary} />
                 <View style={{ flex: 1 }}>
-                  <Text style={{ fontFamily: 'Inter', fontSize: 13, fontWeight: '700', color: colors.onSurface }}>
+                  <Text style={{ fontFamily: 'Inter', fontSize: 16, fontWeight: '700', color: colors.onSurface }}>
                     Lists
                   </Text>
-                  <Text style={{ fontFamily: 'Inter', fontSize: 11, color: colors.onSurfaceVariant }}>
+                  <Text style={{ fontFamily: 'Inter', fontSize: 12, color: colors.onSurfaceVariant }}>
                     {listsCount} shared
                   </Text>
                 </View>
@@ -1005,71 +1153,6 @@ export default function ProfileScreen() {
                 )}
               </Pressable>
 
-              <Pressable
-                onPress={() => {
-                  hapticLight()
-                  router.push('/chats' as any)
-                }}
-                style={{
-                  backgroundColor: colors.surfaceContainer,
-                  borderRadius: 14,
-                  paddingVertical: 12,
-                  paddingHorizontal: 12,
-                  borderWidth: 1,
-                  borderColor: 'rgba(255,255,255,0.06)',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-                accessibilityLabel="Messages"
-              >
-                <Ionicons name="chatbubbles-outline" size={18} color={colors.primary} />
-                {unreadChatsCount > 0 && (
-                  <View
-                    style={{
-                      position: 'absolute',
-                      top: 6,
-                      right: 6,
-                      width: 8,
-                      height: 8,
-                      borderRadius: 4,
-                      backgroundColor: colors.primary,
-                    }}
-                  />
-                )}
-              </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  hapticLight()
-                  router.push('/friends/inbox' as any)
-                }}
-                style={{
-                  backgroundColor: colors.surfaceContainer,
-                  borderRadius: 14,
-                  paddingVertical: 12,
-                  paddingHorizontal: 12,
-                  borderWidth: 1,
-                  borderColor: 'rgba(255,255,255,0.06)',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-                accessibilityLabel="Recommendations inbox"
-              >
-                <Ionicons name="mail-outline" size={18} color={colors.primary} />
-                {unreadRecsCount > 0 && (
-                  <View
-                    style={{
-                      position: 'absolute',
-                      top: 6,
-                      right: 6,
-                      width: 8,
-                      height: 8,
-                      borderRadius: 4,
-                      backgroundColor: colors.primary,
-                    }}
-                  />
-                )}
-              </Pressable>
             </View>
           )
         })()}
@@ -1123,6 +1206,7 @@ export default function ProfileScreen() {
         <SectionHeader
           title="Stats"
           icon="stats-chart-outline"
+          actionLabel="View all"
           onPress={() => router.push('/profile/stats')}
         />
 

@@ -136,6 +136,7 @@ const MovieListItem = memo(function MovieListItem({
               style={styles.thumbnail}
               contentFit="cover"
               cachePolicy="memory-disk"
+              transition={200}
             />
           ) : (
             <View style={styles.thumbnailPlaceholder}>
