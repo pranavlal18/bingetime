@@ -16,6 +16,7 @@ import { useTheme } from '@/contexts/ThemeContext'
 import { getImageUrl } from '@/lib/tmdb'
 import { prefetchTitleDetails } from '@/lib/queries/prefetch'
 import { hapticLight } from '@/utils/haptics'
+import { UserAvatar } from '@/components/UserAvatar'
 import type { ChatMessageView } from '@/types'
 
 export const CHAT_REACTION_EMOJIS = ['🔥', '❤️', '😂', '😱', '🍿', '👍'] as const
@@ -396,6 +397,14 @@ export const MessageBubble = memo(function MessageBubble({
 
             {showTopRow && (
               <View style={styles.topRow}>
+                {showAuthorHeader && !isMine && (message.sender_avatar_url_thumb || message.sender_avatar_url || message.sender_auto_avatar_url) && (
+                  <UserAvatar
+                    size={20}
+                    customUrl={message.sender_avatar_url_thumb ?? message.sender_avatar_url}
+                    autoUrl={message.sender_auto_avatar_url}
+                    name={senderLabel}
+                  />
+                )}
                 {showAuthorHeader ? (
                   <Text
                     style={[

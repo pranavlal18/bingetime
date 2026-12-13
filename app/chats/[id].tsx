@@ -30,6 +30,9 @@ import {
 } from '@/components/chat/MessageBubble'
 import { ChatComposer } from '@/components/chat/ChatComposer'
 import { MessageActionSheet } from '@/components/chat/MessageActionSheet'
+import { UserAvatar } from '@/components/UserAvatar'
+import { Image } from 'expo-image'
+import { getImageUrl } from '@/lib/tmdb'
 import { useKeyboardOverlap } from '@/hooks/useKeyboardOverlap'
 import { useTypingIndicator } from '@/hooks/useTypingIndicator'
 import { setActiveConversationId } from '@/hooks/useFriendRealtimeAlerts'
@@ -439,6 +442,25 @@ export default function ChatThreadScreen() {
         <Pressable onPress={() => router.back()} hitSlop={8}>
           <Ionicons name="chevron-back" size={24} color={colors.onSurface} />
         </Pressable>
+
+        {isClub ? (
+          thread?.poster_path ? (
+            <Image
+              source={{ uri: getImageUrl(thread.poster_path, 'w185')! }}
+              style={{ width: 36, height: 36, borderRadius: 18 }}
+              contentFit="cover"
+            />
+          ) : (
+            <UserAvatar size={36} name={headerTitle} />
+          )
+        ) : (
+          <UserAvatar
+            size={36}
+            customUrl={thread?.partner?.avatar_url_thumb ?? thread?.partner?.avatar_url}
+            autoUrl={thread?.partner?.auto_avatar_url}
+            name={headerTitle}
+          />
+        )}
 
         <Pressable
           style={{ flex: 1 }}

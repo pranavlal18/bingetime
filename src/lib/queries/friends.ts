@@ -40,7 +40,7 @@ export function ensureMyProfileOnce(userId: string, email?: string | null): Prom
 export async function fetchOrEnsureMyProfile(userId: string, email?: string | null): Promise<UserProfile> {
   const { data, error } = await supabase
     .from('user_profiles')
-    .select('id, username, display_name, share_activity, created_at')
+    .select('id, username, display_name, share_activity, created_at, avatar_url, avatar_url_thumb, auto_avatar_url, auto_avatar_source')
     .eq('id', userId)
     .maybeSingle()
 
@@ -59,7 +59,7 @@ export async function fetchOrEnsureMyProfile(userId: string, email?: string | nu
       username: fallbackUsername,
       display_name: fallbackName,
     })
-    .select('id, username, display_name, share_activity, created_at')
+    .select('id, username, display_name, share_activity, created_at, avatar_url, avatar_url_thumb, auto_avatar_url, auto_avatar_source')
     .single()
 
   if (insertErr) throw new Error(insertErr.message)
@@ -106,7 +106,7 @@ export function useUpdateMyProfile() {
         .from('user_profiles')
         .update(cleaned)
         .eq('id', user.id)
-        .select('id, username, display_name, share_activity, created_at')
+        .select('id, username, display_name, share_activity, created_at, avatar_url, avatar_url_thumb, auto_avatar_url, auto_avatar_source')
         .single()
 
       if (error) {
@@ -138,7 +138,7 @@ export function useSearchProfiles(rawQuery: string) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('user_profiles')
-        .select('id, username, display_name, share_activity')
+        .select('id, username, display_name, share_activity, avatar_url, avatar_url_thumb, auto_avatar_url')
         .ilike('username', `%${escaped}%`)
         .neq('id', user!.id)
         .limit(15)
@@ -168,8 +168,8 @@ export function useFriendships() {
           addressee_id,
           status,
           created_at,
-          requester:user_profiles!friendships_requester_id_fkey(id, username, display_name, share_activity),
-          addressee:user_profiles!friendships_addressee_id_fkey(id, username, display_name, share_activity)
+          requester:user_profiles!friendships_requester_id_fkey(id, username, display_name, share_activity, avatar_url, avatar_url_thumb, auto_avatar_url, auto_avatar_source),
+          addressee:user_profiles!friendships_addressee_id_fkey(id, username, display_name, share_activity, avatar_url, avatar_url_thumb, auto_avatar_url, auto_avatar_source)
         `)
         .or(`requester_id.eq.${uid},addressee_id.eq.${uid}`)
         .neq('status', 'blocked')
@@ -386,7 +386,7 @@ export function useRecommendationsInbox() {
           note,
           seen_at,
           created_at,
-          sender:user_profiles!friend_recommendations_sender_id_fkey(id, username, display_name, share_activity)
+          sender:user_profiles!friend_recommendations_sender_id_fkey(id, username, display_name, share_activity, avatar_url, avatar_url_thumb, auto_avatar_url, auto_avatar_source)
         `)
         .eq('recipient_id', user!.id)
         .order('created_at', { ascending: false })

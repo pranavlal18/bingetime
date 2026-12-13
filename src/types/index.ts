@@ -322,6 +322,14 @@ export interface UserProfile {
   display_name: string | null
   share_activity: boolean
   created_at?: string
+  /** Synced custom avatar (Supabase Storage `avatars` bucket), master 512px */
+  avatar_url?: string | null
+  /** 128px variant of avatar_url for lists/chat thumbnails */
+  avatar_url_thumb?: string | null
+  /** Auto avatar: lead-cast headshot (TMDb w185) of most recently watched title */
+  auto_avatar_url?: string | null
+  /** Source key for auto_avatar_url, '<tv|movie>:<tmdbId>' — sync cache guard */
+  auto_avatar_source?: string | null
 }
 
 export type FriendshipStatus = 'pending' | 'accepted' | 'blocked'
@@ -415,6 +423,9 @@ export interface ChatMessageView {
   sender_id: string
   sender_username: string | null
   sender_display_name: string | null
+  sender_avatar_url?: string | null
+  sender_avatar_url_thumb?: string | null
+  sender_auto_avatar_url?: string | null
   body: string
   reply_to_id: string | null
   reply_sender_username?: string | null

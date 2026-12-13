@@ -68,7 +68,7 @@ export function useSharedListDetail(listId: string) {
             list_id,
             user_id,
             role,
-            profile:user_profiles!shared_list_members_user_id_fkey(id, username, display_name, share_activity)
+            profile:user_profiles!shared_list_members_user_id_fkey(id, username, display_name, share_activity, avatar_url, avatar_url_thumb, auto_avatar_url)
           `)
           .eq('list_id', listId),
         supabase
@@ -83,7 +83,7 @@ export function useSharedListDetail(listId: string) {
             added_by,
             votes,
             created_at,
-            added_by_profile:user_profiles!shared_list_items_added_by_fkey(id, username, display_name, share_activity)
+            added_by_profile:user_profiles!shared_list_items_added_by_fkey(id, username, display_name, share_activity, avatar_url, avatar_url_thumb, auto_avatar_url)
           `)
           .eq('list_id', listId)
           .order('created_at', { ascending: false }),
@@ -289,7 +289,7 @@ const LIST_MESSAGE_SELECT = `
   reactions,
   edited_at,
   created_at,
-  sender_profile:user_profiles(id, username, display_name, share_activity)
+  sender_profile:user_profiles(id, username, display_name, share_activity, avatar_url, avatar_url_thumb, auto_avatar_url)
 `
 
 function mapListMessageRow(m: any): ChatMessageView {

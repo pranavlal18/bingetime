@@ -27,6 +27,7 @@ import { useSegments, useRouter } from 'expo-router'
 import { useNotificationScheduler } from '@/hooks/useNotificationScheduler'
 import { useWrappedNotificationScheduler } from '@/hooks/useWrappedNotificationScheduler'
 import { useFriendRealtimeAlerts } from '@/hooks/useFriendRealtimeAlerts'
+import { useAutoAvatarSync } from '@/lib/avatar'
 import WrappedPrompt from '@/components/wrapped/WrappedPrompt'
 import { OfflineBanner } from '@/components/ui/OfflineBanner'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
@@ -47,6 +48,7 @@ if (supportsPushNotifications) {
 
 function SocialRealtimeAlerts() {
   useFriendRealtimeAlerts()
+  useAutoAvatarSync()
   return null
 }
 

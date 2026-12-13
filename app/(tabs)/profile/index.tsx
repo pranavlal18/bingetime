@@ -22,6 +22,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import * as ImagePicker from 'expo-image-picker'
 import AvatarCropModal from '@/components/AvatarCropModal'
+import { UserAvatar } from '@/components/UserAvatar'
+import { useSaveMyAvatar } from '@/lib/avatar'
 import { deleteCustomizationFile } from '@/lib/customization'
 import { useAuth } from '@/contexts/AuthContext'
 import { getImageUrl } from '@/lib/tmdb'
@@ -597,7 +599,7 @@ export default function ProfileScreen() {
   // With a custom pfp set, the cast-derivation fetch is skipped entirely —
   // no point hitting TMDb for an avatar we never show.
   const { data: credits } = useTitleCredits(sourceTmdbId, sourceMediaType, {
-    enabled: !customAvatarUri,
+    enabled: !customAvatarUri && !myProfile?.avatar_url && !myProfile?.auto_avatar_url,
   })
   const { data: favoriteMovies } = useFavoriteMovies()
 
@@ -646,6 +648,8 @@ export default function ProfileScreen() {
     chatThreads.reduce((sum, t) => sum + (t.unread_count || 0), 0)
 
   const isLoading_ = statsLoading || showsLoading || moviesLoading || authLoading
+
+  const saveAvatar = useSaveMyAvatar()
 
   // Launch the gallery picker for a custom pfp (crop happens in AvatarCropModal)
   const handleChangeAvatar = useCallback(async () => {
@@ -989,37 +993,14 @@ export default function ProfileScreen() {
             }}
           >
             <View style={[styles.avatarContainer, { flex: 1, borderWidth: 2, borderColor: colors.background }]}>
-              {customAvatarUri && !customFailed ? (
-                <Image
-                  source={{ uri: customAvatarUri }}
-                  style={{ width: '100%', height: '100%' }}
-                  contentFit="cover"
-                  cachePolicy="disk"
-                  onError={() => setCustomFailed(true)}
-                />
-              ) : pfpCast.length > 0 ? (
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', width: '100%', height: '100%' }}>
-                  {pfpCast.map((p, i) => (
-                    <Image
-                      key={i}
-                      source={{ uri: getImageUrl(p, 'w185')! }}
-                      style={
-                        pfpCast.length === 1
-                          ? { width: '100%', height: '100%' }
-                          : pfpCast.length === 2
-                            ? { width: '50%', height: '100%' }
-                            : { width: '50%', height: '50%' }
-                      }
-                      contentFit="cover"
-                      cachePolicy="disk"
-                    />
-                  ))}
-                </View>
-              ) : (
-                <Text style={styles.avatarInitials}>
-                  {user ? getInitials(displayName || user.email || '') : 'AT'}
-                </Text>
-              )}
+              <UserAvatar
+                size={86}
+                style={{ flex: 1 }}
+                customUrl={myProfile?.avatar_url ?? (customFailed ? null : customAvatarUri)}
+                autoUrl={myProfile?.auto_avatar_url ?? (pfpCast[0] ? getImageUrl(pfpCast[0], 'w185') : null)}
+                name={displayName || myProfile?.display_name}
+                email={user?.email}
+              />
             </View>
             {/* Pencil badge — tap affordance for the custom pfp */}
             <View
@@ -1347,6 +1328,9 @@ export default function ProfileScreen() {
             setCustomAvatarUri(uri)
             setCustomFailed(false)
             setAvatarSource(null)
+            // Sync to server in the background (local pic already shows;
+            // failure just retries via the login backfill).
+            void saveAvatar.mutateAsync(uri).catch(() => {})
           }}
         />
       )}

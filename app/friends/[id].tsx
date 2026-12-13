@@ -17,6 +17,7 @@ import { useGetOrCreateDmThread } from '@/lib/queries/chats'
 import { hapticLight } from '@/utils/haptics'
 import type { FriendTasteOverlapItem } from '@/types'
 import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
+import { UserAvatar } from '@/components/UserAvatar'
 
 function PosterShelf({
   title,
@@ -166,11 +167,13 @@ export default function FriendDetailScreen() {
       >
         {/* Profile Header + Taste Match */}
         <View style={styles.hero}>
-          <View style={[styles.avatar, { backgroundColor: colors.surfaceContainerHighest }]}>
-            <Text style={[styles.avatarText, { color: colors.primary }]}>
-              {(friendship?.friend.display_name || friendship?.friend.username || 'F')[0]?.toUpperCase()}
-            </Text>
-          </View>
+          <UserAvatar
+            size={78}
+            style={{ marginBottom: 12 }}
+            customUrl={friendship?.friend.avatar_url}
+            autoUrl={friendship?.friend.auto_avatar_url}
+            name={friendship?.friend.display_name || friendship?.friend.username || 'Friend'}
+          />
           <Text style={[styles.name, { color: colors.onSurface }]}>
             {friendship?.friend.display_name || friendship?.friend.username || 'Friend'}
           </Text>

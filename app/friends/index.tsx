@@ -31,6 +31,7 @@ import { useChatThreads } from '@/lib/queries/chats'
 import { useKeyboardOverlap } from '@/hooks/useKeyboardOverlap'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
 import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
+import { UserAvatar } from '@/components/UserAvatar'
 
 export default function FriendsScreen() {
   const { colors } = useTheme()
@@ -370,11 +371,12 @@ export default function FriendsScreen() {
                   const alreadyConnected = existingPartnerIds.has(u.id)
                   return (
                     <View key={u.id} style={styles.personRow}>
-                      <View style={[styles.avatar, { backgroundColor: colors.surfaceContainerHighest }]}>
-                        <Text style={[styles.avatarText, { color: colors.primary }]}>
-                          {(u.display_name || u.username)[0]?.toUpperCase()}
-                        </Text>
-                      </View>
+                      <UserAvatar
+                        size={40}
+                        customUrl={u.avatar_url_thumb ?? u.avatar_url}
+                        autoUrl={u.auto_avatar_url}
+                        name={u.display_name || u.username}
+                      />
                       <View style={{ flex: 1 }}>
                         <Text style={[styles.personName, { color: colors.onSurface }]}>
                           {u.display_name || u.username}
@@ -420,11 +422,12 @@ export default function FriendsScreen() {
             <View style={{ marginTop: 10, gap: 10 }}>
               {incoming.map((req) => (
                 <View key={req.id} style={styles.personRow}>
-                  <View style={[styles.avatar, { backgroundColor: colors.surfaceContainerHighest }]}>
-                    <Text style={[styles.avatarText, { color: colors.primary }]}>
-                      {(req.friend.display_name || req.friend.username)[0]?.toUpperCase()}
-                    </Text>
-                  </View>
+                  <UserAvatar
+                    size={40}
+                    customUrl={req.friend.avatar_url_thumb ?? req.friend.avatar_url}
+                    autoUrl={req.friend.auto_avatar_url}
+                    name={req.friend.display_name || req.friend.username}
+                  />
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.personName, { color: colors.onSurface }]}>
                       {req.friend.display_name || req.friend.username}
@@ -506,11 +509,12 @@ export default function FriendsScreen() {
                   }}
                   style={styles.personRow}
                 >
-                  <View style={[styles.avatar, { backgroundColor: colors.surfaceContainerHighest }]}>
-                    <Text style={[styles.avatarText, { color: colors.primary }]}>
-                      {(item.friend.display_name || item.friend.username)[0]?.toUpperCase()}
-                    </Text>
-                  </View>
+                  <UserAvatar
+                    size={40}
+                    customUrl={item.friend.avatar_url_thumb ?? item.friend.avatar_url}
+                    autoUrl={item.friend.auto_avatar_url}
+                    name={item.friend.display_name || item.friend.username}
+                  />
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.personName, { color: colors.onSurface }]}>
                       {item.friend.display_name || item.friend.username}

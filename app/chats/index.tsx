@@ -31,6 +31,7 @@ import {
 } from '@/lib/queries/chats'
 import { useSharedLists, useSharedListUnreadCounts } from '@/lib/queries/sharedLists'
 import { formatChatTime } from '@/components/chat/MessageBubble'
+import { UserAvatar } from '@/components/UserAvatar'
 import { getImageUrl } from '@/lib/tmdb'
 import { hapticLight } from '@/utils/haptics'
 import type { ChatThreadSummary } from '@/types'
@@ -126,7 +127,12 @@ const ThreadRow = memo(function ThreadRow({
           {posterUri ? (
             <Image source={{ uri: posterUri }} style={styles.avatarImg} contentFit="cover" />
           ) : (
-            <Text style={[styles.avatarText, { color: colors.primary }]}>{initial}</Text>
+            <UserAvatar
+              size={48}
+              customUrl={thread.partner?.avatar_url_thumb ?? thread.partner?.avatar_url}
+              autoUrl={thread.partner?.auto_avatar_url}
+              name={displayTitle}
+            />
           )}
         </View>
 
@@ -380,11 +386,12 @@ export default function ChatsScreen() {
                 disabled={openDm.isPending}
                 style={styles.friendRow}
               >
-                <View style={[styles.smallAvatar, { backgroundColor: colors.surfaceContainerHighest }]}>
-                  <Text style={[styles.smallAvatarText, { color: colors.primary }]}>
-                    {(f.friend.display_name || f.friend.username)[0]?.toUpperCase()}
-                  </Text>
-                </View>
+                <UserAvatar
+                  size={36}
+                  customUrl={f.friend.avatar_url_thumb ?? f.friend.avatar_url}
+                  autoUrl={f.friend.auto_avatar_url}
+                  name={f.friend.display_name || f.friend.username}
+                />
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.friendName, { color: colors.onSurface }]}>
                     {f.friend.display_name || f.friend.username}

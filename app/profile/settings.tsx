@@ -38,6 +38,8 @@ import {
   getActiveNativeAppIconKey,
 } from '@/utils/appIcons'
 import { useMyProfile, useUpdateMyProfile } from '@/lib/queries/friends'
+import { UserAvatar } from '@/components/UserAvatar'
+import { useRemoveMyAvatar, useSaveMyAvatar } from '@/lib/avatar'
 import { useKeyboardOverlap } from '@/hooks/useKeyboardOverlap'
 import {
   requestNotificationPermissions,
@@ -293,6 +295,8 @@ export default function SettingsPage() {
   const setWallpaper = useAppStore((s) => s.setWallpaper)
   const updateWallpaper = useAppStore((s) => s.updateWallpaper)
   const removeWallpaper = useAppStore((s) => s.removeWallpaper)
+  const saveAvatar = useSaveMyAvatar()
+  const removeMyAvatar = useRemoveMyAvatar()
   const [avatarSource, setAvatarSource] = useState<string | null>(null)
   const [setupWallpaper, setSetupWallpaper] = useState<string | null>(null)
 
@@ -368,6 +372,8 @@ export default function SettingsPage() {
           const old = customAvatarUri
           if (old) await deleteCustomizationFile(old)
           setCustomAvatarUri(null)
+          // Clear server copy too (storage objects + avatar_url columns).
+          void removeMyAvatar.mutateAsync().catch(() => {})
           Toast.show({ type: 'success', text1: 'Profile picture removed' })
         },
       },
@@ -881,39 +887,23 @@ export default function SettingsPage() {
                 accessibilityLabel="Change profile picture"
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-                  {customAvatarUri ? (
-                    <Image
-                      source={{ uri: customAvatarUri }}
-                      style={{ width: 44, height: 44, borderRadius: 22 }}
-                      contentFit="cover"
-                      cachePolicy="disk"
-                    />
-                  ) : (
-                    <View
-                      style={{
-                        width: 44,
-                        height: 44,
-                        borderRadius: 22,
-                        backgroundColor: colors.surfaceContainerHighest,
-                        justifyContent: 'center',
-                        alignItems: 'center',
-                      }}
-                    >
-                      <Text style={{ fontFamily: 'Inter', fontSize: 18, fontWeight: '700', color: colors.onSurface }}>
-                        {effectiveName[0]?.toUpperCase() ?? '?'}
-                      </Text>
-                    </View>
-                  )}
+                  <UserAvatar
+                    size={44}
+                    customUrl={myProfile?.avatar_url_thumb ?? myProfile?.avatar_url ?? customAvatarUri}
+                    autoUrl={myProfile?.auto_avatar_url}
+                    name={effectiveName}
+                    email={user?.email}
+                  />
                   <View>
                     <Text style={styles.rowLabel}>Profile picture</Text>
                     <Text style={{ fontFamily: 'Inter', fontSize: 12, color: colors.onSurfaceVariant, marginTop: 2 }}>
-                      {customAvatarUri ? 'Custom — tap to change' : 'Default — tap to set'}
+                      {customAvatarUri || myProfile?.avatar_url ? 'Custom — tap to change' : 'Default — tap to set'}
                     </Text>
                   </View>
                 </View>
                 <Ionicons name="chevron-forward" size={16} color={colors.outlineVariant} />
               </Pressable>
-              {customAvatarUri && (
+              {(customAvatarUri || myProfile?.avatar_url) && (
                 <SettingsRow
                   icon="trash-outline"
                   label="Remove photo"
@@ -1097,6 +1087,8 @@ export default function SettingsPage() {
             if (old) await deleteCustomizationFile(old)
             setCustomAvatarUri(uri)
             setAvatarSource(null)
+            // Sync to server in the background (local pic already shows).
+            void saveAvatar.mutateAsync(uri).catch(() => {})
             Toast.show({ type: 'success', text1: 'Profile picture updated' })
           }}
         />
