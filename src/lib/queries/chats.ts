@@ -19,6 +19,7 @@ import type {
   ClubMemberProgress,
   UserProfile,
 } from '@/types'
+import type { ChatStickerRef } from '@/lib/stickers'
 
 const CHAT_PAGE_SIZE = 40
 const CHAT_MESSAGE_COLUMNS =
@@ -112,6 +113,8 @@ function mapRpcMessageRow(r: any): ChatMessageView {
     episode_number: r.episode_number ?? null,
     media_title: r.media_title ?? null,
     media_poster_path: r.media_poster_path ?? null,
+    sticker_slug: r.sticker_slug ?? null,
+    sticker_name: r.sticker_name ?? null,
     reactions: (r.reactions && typeof r.reactions === 'object' ? r.reactions : {}) as Record<
       string,
       string[]
@@ -262,12 +265,13 @@ export function useSendThreadMessage() {
       spoilerSeason?: number | null
       spoilerEpisode?: number | null
       attachment?: ChatMediaAttachment | null
+      sticker?: ChatStickerRef | null
     }) => {
       if (!user?.id) throw new Error('Not signed in')
       await ensureMyProfileOnce(user.id, user.email)
 
-      const clean = input.body.trim()
-      if (!clean && !input.attachment) throw new Error('Message cannot be empty')
+      const clean = input.sticker ? '' : input.body.trim()
+      if (!clean && !input.attachment && !input.sticker) throw new Error('Message cannot be empty')
       if (clean.length > 500) throw new Error('Message must be 500 characters or fewer')
 
       const { data, error } = await supabase
@@ -286,6 +290,11 @@ export function useSendThreadMessage() {
           episode_number: input.attachment?.episode_number ?? null,
           media_title: input.attachment?.media_title ?? null,
           media_poster_path: input.attachment?.media_poster_path ?? null,
+          // Conditional so plain text sends keep working before migration 00030
+          // is applied; sticker sends require it.
+          ...(input.sticker
+            ? { sticker_slug: input.sticker.slug, sticker_name: input.sticker.name }
+            : {}),
         })
         .select(CHAT_MESSAGE_COLUMNS)
         .single()
@@ -326,6 +335,8 @@ export function useSendThreadMessage() {
         episode_number: vars.attachment?.episode_number ?? null,
         media_title: vars.attachment?.media_title ?? null,
         media_poster_path: vars.attachment?.media_poster_path ?? null,
+        sticker_slug: vars.sticker?.slug ?? null,
+        sticker_name: vars.sticker?.name ?? null,
         reactions: {},
         edited_at: null,
         created_at: nowIso,
@@ -348,7 +359,9 @@ export function useSendThreadMessage() {
       const preview =
         vars.isSpoiler || vars.spoilerSeason != null
           ? '🔒 Spoiler message'
-          : vars.body.trim() || vars.attachment?.media_title || 'Sent a title card'
+          : vars.sticker
+            ? `🏷 ${vars.sticker.name}`
+            : vars.body.trim() || vars.attachment?.media_title || 'Sent a title card'
       updateThreadListSummary(
         qc,
         user.id,
@@ -382,6 +395,8 @@ export function useSendThreadMessage() {
                     sender_auto_avatar_url: serverRow.sender_auto_avatar_url ?? m.sender_auto_avatar_url,
                     reply_sender_username: serverRow.reply_sender_username ?? m.reply_sender_username,
                     reply_body: serverRow.reply_body ?? m.reply_body,
+                    sticker_slug: serverRow.sticker_slug ?? m.sticker_slug,
+                    sticker_name: serverRow.sticker_name ?? m.sticker_name,
                     clientId: targetId,
                     clientStatus: undefined,
                   }

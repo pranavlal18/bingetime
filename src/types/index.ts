@@ -441,6 +441,8 @@ export interface ChatMessageView {
   episode_number: number | null
   media_title: string | null
   media_poster_path: string | null
+  sticker_slug?: string | null
+  sticker_name?: string | null
   reactions: Record<string, string[]>
   edited_at: string | null
   created_at: string

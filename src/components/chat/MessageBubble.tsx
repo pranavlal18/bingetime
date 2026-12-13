@@ -14,6 +14,7 @@ import Animated, {
 } from 'react-native-reanimated'
 import { useTheme } from '@/contexts/ThemeContext'
 import { getImageUrl } from '@/lib/tmdb'
+import { getChatSticker } from '@/lib/stickers'
 import { prefetchTitleDetails } from '@/lib/queries/prefetch'
 import { hapticLight } from '@/utils/haptics'
 import { UserAvatar } from '@/components/UserAvatar'
@@ -191,7 +192,7 @@ export const MessageBubble = memo(function MessageBubble({
     (repliedMessage
       ? repliedMessage.spoiler_locked || repliedMessage.is_spoiler
         ? '🔒 Spoiler message'
-        : repliedMessage.body || repliedMessage.media_title || 'Media'
+        : repliedMessage.body || repliedMessage.media_title || repliedMessage.sticker_name || 'Media'
       : null)
 
   const epTag =
@@ -203,6 +204,8 @@ export const MessageBubble = memo(function MessageBubble({
   const isMaskedSpoiler = Boolean(message.is_spoiler) && !isEpisodeLocked && !isMine && !revealedSpoiler
 
   const posterUri = getImageUrl(message.media_poster_path, 'w185')
+  const sticker = getChatSticker(message.sticker_slug)
+  const isStickerOnly = !!sticker && !message.tmdb_id && !message.body.trim() && !isFailed
   const reactionEntries = Object.entries(message.reactions ?? {}).filter(
     ([, users]) => Array.isArray(users) && users.length > 0
   )
@@ -383,6 +386,14 @@ export const MessageBubble = memo(function MessageBubble({
                     ? 'rgba(208, 188, 255, 0.38)'
                     : 'rgba(255,255,255,0.06)',
               },
+              // Sticker-only messages render as a bare die-cut image, no bubble chrome.
+              isStickerOnly && {
+                backgroundColor: 'transparent',
+                borderColor: 'transparent',
+                paddingHorizontal: 0,
+                paddingVertical: 0,
+                minWidth: 0,
+              },
             ]}
           >
             <Animated.View
@@ -495,6 +506,15 @@ export const MessageBubble = memo(function MessageBubble({
               </Pressable>
             ) : (
               <>
+                {sticker && !message.tmdb_id ? (
+                  <Image
+                    source={sticker.source}
+                    style={styles.stickerImg}
+                    contentFit="contain"
+                    accessibilityLabel={sticker.name}
+                  />
+                ) : null}
+
                 {message.tmdb_id && message.media_title ? (
                   <Pressable
                     onPress={() => {
@@ -701,6 +721,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   mediaPosterImg: { width: '100%', height: '100%' },
+  stickerImg: { width: 168, height: 168 },
   mediaTitle: { fontFamily: 'Inter_700Bold', fontSize: 13 },
   mediaKind: { fontFamily: 'Inter_600SemiBold', fontSize: 11 },
   body: { fontFamily: 'Inter_400Regular', fontSize: 14, lineHeight: 19 },

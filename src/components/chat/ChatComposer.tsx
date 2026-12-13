@@ -13,6 +13,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTheme } from '@/contexts/ThemeContext'
 import { OverlaySheet } from '@/components/ui/OverlaySheet'
 import { AttachTitleSheet } from './AttachTitleSheet'
+import { StickerPickerSheet } from './StickerPickerSheet'
+import type { ChatStickerRef } from '@/lib/stickers'
 import { getImageUrl } from '@/lib/tmdb'
 import { hapticLight } from '@/utils/haptics'
 import type { ChatMediaAttachment, ChatMessageView } from '@/types'
@@ -35,6 +37,7 @@ interface ChatComposerProps {
     spoilerSeason: number | null
     spoilerEpisode: number | null
     attachment: ChatMediaAttachment | null
+    sticker: ChatStickerRef | null
   }) => Promise<void>
   onSaveEdit: (messageId: string, newBody: string) => Promise<void>
 }
@@ -61,6 +64,7 @@ export const ChatComposer = memo(function ChatComposer({
   const [isSpoiler, setIsSpoiler] = useState(false)
   const [attachment, setAttachment] = useState<ChatMediaAttachment | null>(null)
   const [showAttach, setShowAttach] = useState(false)
+  const [showStickers, setShowStickers] = useState(false)
   const [showEpPicker, setShowEpPicker] = useState(false)
   const [epSeasonInput, setEpSeasonInput] = useState('1')
   const [epNumberInput, setEpNumberInput] = useState('')
@@ -102,6 +106,7 @@ export const ChatComposer = memo(function ChatComposer({
       spoilerSeason,
       spoilerEpisode,
       attachment,
+      sticker: null,
     }
     // Clear composer synchronously so optimistic messaging feels instant
     setDraft('')
@@ -250,6 +255,17 @@ export const ChatComposer = memo(function ChatComposer({
                 }
               />
             </Pressable>
+
+            <Pressable
+              onPress={() => {
+                hapticLight()
+                setShowStickers(true)
+              }}
+              accessibilityLabel="Send a sticker"
+              style={[styles.iconBtn, { backgroundColor: colors.surfaceContainerHighest }]}
+            >
+              <Ionicons name="happy-outline" size={20} color={colors.onSurfaceVariant} />
+            </Pressable>
           </>
         )}
 
@@ -301,6 +317,24 @@ export const ChatComposer = memo(function ChatComposer({
         visible={showAttach}
         onClose={() => setShowAttach(false)}
         onSelect={setAttachment}
+      />
+
+      <StickerPickerSheet
+        visible={showStickers}
+        onClose={() => setShowStickers(false)}
+        onSelect={(sticker) => {
+          // WhatsApp-style: tap sends immediately as its own message.
+          // Typed draft / title attachment are left untouched.
+          void onSend({
+            body: '',
+            replyToId: replyingTo?.id ?? null,
+            isSpoiler: false,
+            spoilerSeason: null,
+            spoilerEpisode: null,
+            attachment: null,
+            sticker: { slug: sticker.slug, name: sticker.name },
+          })
+        }}
       />
 
       {/* Club Spoiler Gate Picker Sheet */}

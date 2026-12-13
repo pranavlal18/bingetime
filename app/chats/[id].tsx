@@ -54,6 +54,7 @@ import {
 } from '@/lib/queries/chats'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
 import type { ChatMediaAttachment, ChatMessageView } from '@/types'
+import type { ChatStickerRef } from '@/lib/stickers'
 import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 
 interface SendPayload {
@@ -63,6 +64,7 @@ interface SendPayload {
   spoilerSeason: number | null
   spoilerEpisode: number | null
   attachment: ChatMediaAttachment | null
+  sticker: ChatStickerRef | null
 }
 
 /**
@@ -266,12 +268,13 @@ export default function ChatThreadScreen() {
           replyBody: replyCtx
             ? replyCtx.spoiler_locked || replyCtx.is_spoiler
               ? '🔒 Spoiler message'
-              : replyCtx.body || replyCtx.media_title || null
+              : replyCtx.body || replyCtx.media_title || replyCtx.sticker_name || null
             : null,
           isSpoiler: payload.isSpoiler,
           spoilerSeason: payload.spoilerSeason,
           spoilerEpisode: payload.spoilerEpisode,
           attachment: payload.attachment,
+          sticker: payload.sticker ?? null,
         })
         retryPayloadsRef.current.delete(clientId)
       } catch (err) {
@@ -318,6 +321,9 @@ export default function ChatThreadScreen() {
                 media_poster_path: msg.media_poster_path,
               }
             : null,
+        sticker: msg.sticker_slug
+          ? { slug: msg.sticker_slug, name: msg.sticker_name ?? msg.sticker_slug }
+          : null,
       }
       void dispatchSend(payload, key)
     },
