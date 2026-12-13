@@ -18,7 +18,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
 import { hapticLight } from '@/utils/haptics'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useAppStore } from '@/stores/appStore'
+import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import * as ImagePicker from 'expo-image-picker'
 import AvatarCropModal from '@/components/AvatarCropModal'
 import { deleteCustomizationFile } from '@/lib/customization'
@@ -557,6 +557,7 @@ export default function ProfileScreen() {
   const displayName = useAppStore((s) => s.displayName)
   const customAvatarUri = useAppStore((s) => s.customAvatarUri)
   const setCustomAvatarUri = useAppStore((s) => s.setCustomAvatarUri)
+  const wallpaperActive = useAppStore(selectWallpaperActive)
   const [avatarSource, setAvatarSource] = useState<string | null>(null)
   const [customFailed, setCustomFailed] = useState(false)
 
@@ -664,11 +665,10 @@ export default function ProfileScreen() {
       StyleSheet.create({
         container: {
           flex: 1,
-          // Solid screen background on purpose: the app-wide wallpaper stays
-          // OFF this screen. The header collage backdrop (below) is the only
-          // photo here, and its gradient dissolves into this exact color —
-          // no full-screen photo muddying the body, no hard seam.
-          backgroundColor: colors.background,
+          // Transparent when an app-wide wallpaper is set (matching every other
+          // tab/screen); solid background otherwise so the header collage
+          // gradient dissolves seamlessly without a hard seam.
+          backgroundColor: wallpaperActive ? 'transparent' : colors.background,
         },
         centered: {
           justifyContent: 'center',
@@ -795,7 +795,7 @@ export default function ProfileScreen() {
           flex: 1,
         },
       }),
-    [colors]
+    [colors, wallpaperActive]
   )
 
   // ── Loading skeleton ──
@@ -870,41 +870,43 @@ export default function ProfileScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* ── Blurred poster collage header (backdrop lives ONLY here) ── */}
-        <View
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            height: 340 + insets.top,
-            overflow: 'hidden',
-            flexDirection: 'row',
-            backgroundColor: colors.surfaceContainerLow,
-          }}
-        >
-          {collagePaths.map((p, i) => (
-            <RNImage
-              key={i}
-              source={{ uri: getImageUrl(p, 'w185')! }}
-              blurRadius={18}
-              resizeMode="cover"
-              style={{ flex: 1, height: '100%', opacity: 0.55, transform: [{ scale: 1.25 }] }}
+        {/* ── Blurred poster collage header (shown only when no app wallpaper is set) ── */}
+        {!wallpaperActive && (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 340 + insets.top,
+              overflow: 'hidden',
+              flexDirection: 'row',
+              backgroundColor: colors.surfaceContainerLow,
+            }}
+          >
+            {collagePaths.map((p, i) => (
+              <RNImage
+                key={i}
+                source={{ uri: getImageUrl(p, 'w185')! }}
+                blurRadius={18}
+                resizeMode="cover"
+                style={{ flex: 1, height: '100%', opacity: 0.55, transform: [{ scale: 1.25 }] }}
+              />
+            ))}
+            {/* Dissolves the backdrop into the solid screen background well
+                before the Friends / Lists row — no hard horizontal seam. */}
+            <LinearGradient
+              colors={[
+                hexToRgba(colors.background, 0.35),
+                hexToRgba(colors.background, 0.78),
+                colors.background,
+              ]}
+              locations={[0, 0.68, 1]}
+              style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
             />
-          ))}
-          {/* Dissolves the backdrop into the solid screen background well
-              before the Friends / Lists row — no hard horizontal seam. */}
-          <LinearGradient
-            colors={[
-              hexToRgba(colors.background, 0.35),
-              hexToRgba(colors.background, 0.78),
-              colors.background,
-            ]}
-            locations={[0, 0.68, 1]}
-            style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
-          />
-        </View>
+          </View>
+        )}
 
         {/* ── User Header ── */}
         <View style={[styles.userHeader, { paddingTop: insets.top + 54 }]}>

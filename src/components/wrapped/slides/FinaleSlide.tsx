@@ -119,8 +119,8 @@ export const FinaleSlide = memo(function FinaleSlide({
   const isShare = useIsShareCapture()
   const reduced = useReducedMotion()
   const totalHours = Math.round(stats.totals.total_seconds / 3600)
-  const topShow = stats.top_shows[0]
-  const topGenre = stats.genres[0]
+  const topShow = stats.top_shows?.[0]
+  const topGenre = (stats.genres ?? []).find((g) => Boolean(g?.genre?.trim())) ?? null
   const biggest = getReliableBiggestDay(stats)
 
   const combinedPosters = [

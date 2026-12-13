@@ -228,12 +228,18 @@ async function enrichGenresFromTmdb(
   const libraryShowIds = new Set((libShows ?? []).map((r: any) => String(r.show_id)))
 
   type MediaEntry = {
+    id: string
     key: string
     kind: 'tv' | 'movie'
     tmdbId: number | null
     seconds: number
     genres: string[]
   }
+
+  const sanitizeGenreNames = (raw: unknown): string[] =>
+    Array.isArray(raw)
+      ? raw.filter((g): g is string => typeof g === 'string' && g.trim().length > 0)
+      : []
 
   const byItem = new Map<string, MediaEntry>()
 
@@ -248,11 +254,12 @@ async function enrichGenresFromTmdb(
       existing.seconds += secs
     } else {
       byItem.set(key, {
+        id: String(s.id),
         key,
         kind: 'tv',
         tmdbId: s.tmdb_id ?? null,
         seconds: secs,
-        genres: Array.isArray(s.genres) ? s.genres : [],
+        genres: sanitizeGenreNames(s.genres),
       })
     }
   }
@@ -267,30 +274,44 @@ async function enrichGenresFromTmdb(
       existing.seconds += secs
     } else {
       byItem.set(key, {
+        id: String(m.id),
         key,
         kind: 'movie',
         tmdbId: m.tmdb_id ?? null,
         seconds: secs,
-        genres: Array.isArray(m.genres) ? m.genres : [],
+        genres: sanitizeGenreNames(m.genres),
       })
     }
   }
 
   const entries = Array.from(byItem.values()).sort((a, b) => b.seconds - a.seconds)
-  const missingTmdb = entries.filter((e) => e.genres.length === 0 && e.tmdbId).slice(0, 15)
+  const missingTmdb = entries.filter((e) => e.genres.length === 0 && e.tmdbId).slice(0, 12)
 
   if (missingTmdb.length > 0) {
-    await Promise.allSettled(
-      missingTmdb.map(async (entry) => {
-        if (!entry.tmdbId) return
-        const details =
-          entry.kind === 'tv'
-            ? await getShowBasicDetails(entry.tmdbId)
-            : await getMovieDetails(entry.tmdbId)
-        if (details?.genres?.length) {
-          entry.genres = details.genres.map((g) => g.name)
-        }
-      }),
+    // Soft deadline around the TMDb fan-out so any completed or cached titles
+    // still contribute even if a tail request is slow.
+    await withSoftTimeout(
+      Promise.allSettled(
+        missingTmdb.map(async (entry) => {
+          if (!entry.tmdbId) return
+          const details =
+            entry.kind === 'tv'
+              ? await getShowBasicDetails(entry.tmdbId)
+              : await getMovieDetails(entry.tmdbId)
+          const fetched = details?.genres?.map((g) => g.name).filter((n) => n.trim().length > 0) ?? []
+          if (fetched.length > 0) {
+            entry.genres = fetched
+            supabase
+              .from(entry.kind === 'tv' ? 'shows' : 'movies')
+              .update({ genres: fetched })
+              .eq('id', entry.id)
+              .not('tmdb_id', 'is', null)
+              .then(() => undefined, () => undefined)
+          }
+        }),
+      ),
+      6000,
+      [],
     )
   }
 
@@ -545,10 +566,11 @@ async function fetchWrappedStats(
   const startIso = `${year}-01-01T00:00:00.000Z`
   const endIso = `${year + 1}-01-01T00:00:00.000Z`
 
-  const pctSum = stats.genres.reduce((acc, g) => acc + g.pct, 0)
+  const safeRpcGenres = (stats.genres ?? []).filter((g) => Boolean(g?.genre?.trim()))
+  const pctSum = safeRpcGenres.reduce((acc, g) => acc + g.pct, 0)
   const needMovies = stats.totals.movie_count > 0 && (!stats.top_movies || stats.top_movies.length === 0)
   // Recompute weighted genres if missing, low coverage, or double-counted (>100% sum from older RPC)
-  const needGenres = stats.genres.length === 0 || stats.totals.genre_coverage_pct < 30 || pctSum > 100.5
+  const needGenres = safeRpcGenres.length === 0 || stats.totals.genre_coverage_pct < 30 || pctSum > 100.5
   const needPlatforms = !stats.platforms || stats.platforms.length === 0
   const needBiggestDayFix =
     !!stats.persona_signals.biggest_day && stats.persona_signals.biggest_day.seconds > 86400
@@ -558,12 +580,12 @@ async function fetchWrappedStats(
     needGenres
       ? withSoftTimeout(
           enrichGenresFromTmdb(userId, startIso, endIso, stats.totals.total_seconds),
-          3500,
+          10000,
           null,
         )
       : Promise.resolve(null),
     needPlatforms
-      ? withSoftTimeout(enrichPlatformsFromTmdb(userId, startIso, endIso), 3500, [] as WrappedPlatform[])
+      ? withSoftTimeout(enrichPlatformsFromTmdb(userId, startIso, endIso), 8000, [] as WrappedPlatform[])
       : Promise.resolve(undefined),
     needBiggestDayFix ? resolveReliableBiggestDay(userId, startIso, endIso).catch(() => null) : Promise.resolve(undefined),
   ])
@@ -572,7 +594,7 @@ async function fetchWrappedStats(
     ...stats,
     top_movies: topMovies ?? stats.top_movies,
     platforms: enrichedPlatforms && enrichedPlatforms.length > 0 ? enrichedPlatforms : stats.platforms,
-    genres: enrichedGenres && enrichedGenres.genres.length > 0 ? enrichedGenres.genres : stats.genres,
+    genres: enrichedGenres && enrichedGenres.genres.length > 0 ? enrichedGenres.genres : safeRpcGenres,
     totals: enrichedGenres
       ? { ...stats.totals, genre_coverage_pct: Math.max(stats.totals.genre_coverage_pct, enrichedGenres.coveragePct) }
       : stats.totals,
@@ -594,7 +616,13 @@ export function useWrappedStats(
     queryKey: [...wrappedKeys.year(user?.id ?? '', year), enrich ? 'full' : 'lite'] as const,
     queryFn: () => fetchWrappedStats(user?.id ?? '', year, enrich),
     enabled: !!user && enabled,
-    staleTime: 1000 * 60 * 60,
+    staleTime: (query) => {
+      const cached = query.state.data
+      if (enrich && cached && cached.totals.total_seconds > 0 && cached.genres.length === 0) {
+        return 0
+      }
+      return 1000 * 60 * 60
+    },
     gcTime: 1000 * 60 * 60 * 24,
   })
 }

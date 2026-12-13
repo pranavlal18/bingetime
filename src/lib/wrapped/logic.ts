@@ -201,7 +201,7 @@ export function getPersona(stats: WrappedStats): PersonaResult {
     }
   }
 
-  const topGenre = stats.genres[0]
+  const topGenre = (stats.genres ?? []).find((g) => Boolean(g?.genre?.trim()))
   if (topGenre) {
     return {
       id: 'genre-lover',
@@ -252,7 +252,7 @@ export function buildSlides(
   if ((stats.movies.theater_favorites?.length ?? 0) > 0) slides.push('theaterFavorites')
   if (stats.top_shows.length > 0) slides.push('topSeries')
   if ((stats.platforms?.length ?? 0) > 0) slides.push('platforms')
-  if (stats.genres.length > 0) slides.push('genres')
+  if ((stats.genres ?? []).some((g) => Boolean(g?.genre?.trim()))) slides.push('genres')
   if (
     getReliableBiggestDay(stats) !== null ||
     signals.longest_streak_days > 0 ||

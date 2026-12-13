@@ -131,7 +131,7 @@ export const GenresSlide = memo(function GenresSlide({
   const chartH = isShare ? 314 : Math.min(378, Math.max(296, Math.round(height * 0.44)))
   const svgW = chartW + GLOW_PAD * 2
   const svgH = chartH + GLOW_PAD * 2
-  const genres = stats.genres.slice(0, 5)
+  const genres = (stats.genres ?? []).filter((g) => Boolean(g?.genre?.trim())).slice(0, 5)
   const top = genres[0]
   const idPrefix = useId().replace(/:/g, '_')
 
