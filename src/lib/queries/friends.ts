@@ -20,6 +20,23 @@ import type {
 
 // ── Current User Profile ──
 
+const ensuredProfilePromises = new Map<string, Promise<UserProfile>>()
+
+/**
+ * Ensures the user has a profile row once per session so high-frequency actions
+ * (like sending DMs) don't incur a redundant profile lookup on every message.
+ */
+export function ensureMyProfileOnce(userId: string, email?: string | null): Promise<UserProfile> {
+  const existing = ensuredProfilePromises.get(userId)
+  if (existing) return existing
+  const promise = fetchOrEnsureMyProfile(userId, email).catch((err) => {
+    ensuredProfilePromises.delete(userId)
+    throw err
+  })
+  ensuredProfilePromises.set(userId, promise)
+  return promise
+}
+
 export async function fetchOrEnsureMyProfile(userId: string, email?: string | null): Promise<UserProfile> {
   const { data, error } = await supabase
     .from('user_profiles')

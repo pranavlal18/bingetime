@@ -18,7 +18,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import Toast from 'react-native-toast-message'
 import { useTheme } from '@/contexts/ThemeContext'
 import { OverlaySheet } from '@/components/ui/OverlaySheet'
-import { MessageBubble, flattenMessagePages } from '@/components/chat/MessageBubble'
+import { MessageBubble, buildChatListItems, flattenMessagePages } from '@/components/chat/MessageBubble'
 import { ChatComposer } from '@/components/chat/ChatComposer'
 import { MessageActionSheet } from '@/components/chat/MessageActionSheet'
 import { useAuth } from '@/contexts/AuthContext'
@@ -493,18 +493,52 @@ export default function SharedListDetailScreen() {
                     </Text>
                   </Pressable>
                 )}
-                {messages.map((msg) => (
-                  <MessageBubble
-                    key={msg.id}
-                    message={msg}
-                    currentUserId={user?.id ?? null}
-                    repliedMessage={msg.reply_to_id ? messageMap.get(msg.reply_to_id) : null}
-                    onLongPress={setActionTarget}
-                    onToggleReaction={(messageId, emoji) =>
-                      toggleReaction.mutate({ listId: id!, messageId, emoji })
-                    }
-                  />
-                ))}
+                {buildChatListItems(messages).map((item) => {
+                  if (item.type === 'date') {
+                    return (
+                      <View key={item.id} style={{ alignItems: 'center', marginVertical: 8 }}>
+                        <View
+                          style={{
+                            paddingHorizontal: 12,
+                            paddingVertical: 4,
+                            borderRadius: 999,
+                            backgroundColor: colors.surfaceContainer,
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontFamily: 'Inter_600SemiBold',
+                              fontSize: 11,
+                              color: colors.onSurfaceVariant,
+                            }}
+                          >
+                            {item.label}
+                          </Text>
+                        </View>
+                      </View>
+                    )
+                  }
+                  const msg = item.message
+                  return (
+                    <MessageBubble
+                      key={item.id}
+                      message={msg}
+                      currentUserId={user?.id ?? null}
+                      repliedMessage={msg.reply_to_id ? messageMap.get(msg.reply_to_id) : null}
+                      showAuthorHeader={item.showAuthorHeader}
+                      isFirstInGroup={item.isFirstInGroup}
+                      isLastInGroup={item.isLastInGroup}
+                      onLongPress={setActionTarget}
+                      onSwipeReply={(m) => {
+                        setEditingMsg(null)
+                        setReplyingTo(m)
+                      }}
+                      onToggleReaction={(messageId, emoji) =>
+                        toggleReaction.mutate({ listId: id!, messageId, emoji })
+                      }
+                    />
+                  )
+                })}
               </View>
             )}
           </View>

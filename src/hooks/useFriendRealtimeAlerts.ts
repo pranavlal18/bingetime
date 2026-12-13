@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { AppState } from 'react-native'
 import { useQueryClient } from '@tanstack/react-query'
 import { router } from 'expo-router'
 import Toast from 'react-native-toast-message'
@@ -176,10 +177,18 @@ export function useFriendRealtimeAlerts() {
             spoiler_season?: number | null
           } | null
           const threadId = row?.thread_id
-          if (threadId) {
-            qc.invalidateQueries({ queryKey: chatKeys.messages(threadId) })
-          } else {
-            qc.invalidateQueries({ queryKey: chatKeys.all })
+          const isOwnActiveInsert =
+            payload.eventType === 'INSERT' &&
+            !!threadId &&
+            activeConversationId === threadId &&
+            row?.sender_id === uid
+
+          if (!isOwnActiveInsert) {
+            if (threadId) {
+              qc.invalidateQueries({ queryKey: chatKeys.messages(threadId) })
+            } else {
+              qc.invalidateQueries({ queryKey: chatKeys.all })
+            }
           }
           qc.invalidateQueries({ queryKey: chatKeys.threads(uid) })
 
@@ -232,7 +241,17 @@ export function useFriendRealtimeAlerts() {
       )
       .subscribe()
 
+    // Re-sync active thread and unread thread counts when returning from background
+    const appSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') return
+      qc.invalidateQueries({ queryKey: chatKeys.threads(uid) })
+      if (activeConversationId) {
+        qc.invalidateQueries({ queryKey: chatKeys.messages(activeConversationId) })
+      }
+    })
+
     return () => {
+      appSub.remove()
       supabase.removeChannel(channel)
     }
   }, [user?.id, qc])

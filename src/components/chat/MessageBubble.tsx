@@ -1,9 +1,21 @@
-import { memo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { Image } from 'expo-image'
 import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
 import { useQueryClient } from '@tanstack/react-query'
+import { Gesture, GestureDetector } from 'react-native-gesture-handler'
+import Animated, {
+  Easing,
+  interpolate,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated'
 import { useTheme } from '@/contexts/ThemeContext'
 import { getImageUrl } from '@/lib/tmdb'
 import { prefetchTitleDetails } from '@/lib/queries/prefetch'
@@ -11,6 +23,9 @@ import { hapticLight } from '@/utils/haptics'
 import type { ChatMessageView } from '@/types'
 
 export const CHAT_REACTION_EMOJIS = ['🔥', '❤️', '😂', '😱', '🍿', '👍'] as const
+export const QUICK_REACTION_EMOJI = '❤️'
+const SWIPE_REPLY_THRESHOLD = 48
+const GROUP_WINDOW_MS = 3 * 60 * 1000
 
 export function formatChatTime(iso: string): string {
   const date = new Date(iso)
@@ -20,6 +35,94 @@ export function formatChatTime(iso: string): string {
   const diffHr = Math.floor(diffMin / 60)
   if (diffHr < 24) return `${diffHr}h ago`
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+}
+
+export function formatChatDayLabel(iso: string): string {
+  const date = new Date(iso)
+  const today = new Date()
+  const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()
+  const diffDays = Math.round((startOfToday - startOfDate) / 86400000)
+  if (diffDays === 0) return 'Today'
+  if (diffDays === 1) return 'Yesterday'
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: date.getFullYear() !== today.getFullYear() ? 'numeric' : undefined,
+  })
+}
+
+export type ChatListItem =
+  | { type: 'date'; id: string; label: string }
+  | {
+      type: 'message'
+      id: string
+      message: ChatMessageView
+      showAuthorHeader: boolean
+      isFirstInGroup: boolean
+      isLastInGroup: boolean
+    }
+
+/**
+ * Inserts day separators and computes sender-burst grouping flags so consecutive
+ * messages from the same sender within 3 minutes stack cleanly.
+ */
+export function buildChatListItems(messages: ChatMessageView[]): ChatListItem[] {
+  if (messages.length === 0) return []
+  const items: ChatListItem[] = []
+  let lastDayKey = ''
+
+  for (let i = 0; i < messages.length; i++) {
+    const curr = messages[i]
+    const prev = i > 0 ? messages[i - 1] : null
+    const next = i < messages.length - 1 ? messages[i + 1] : null
+
+    const d = new Date(curr.created_at)
+    const dayKey = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+    if (dayKey !== lastDayKey) {
+      lastDayKey = dayKey
+      items.push({
+        type: 'date',
+        id: `date-${dayKey}`,
+        label: formatChatDayLabel(curr.created_at),
+      })
+    }
+
+    const prevTime = prev ? new Date(prev.created_at).getTime() : 0
+    const currTime = d.getTime()
+    const nextTime = next ? new Date(next.created_at).getTime() : 0
+    const prevDay = prev ? new Date(prev.created_at) : null
+    const nextDay = next ? new Date(next.created_at) : null
+
+    const sameAsPrev =
+      !!prev &&
+      prev.sender_id === curr.sender_id &&
+      prevDay !== null &&
+      prevDay.getDate() === d.getDate() &&
+      prevDay.getMonth() === d.getMonth() &&
+      prevDay.getFullYear() === d.getFullYear() &&
+      currTime - prevTime <= GROUP_WINDOW_MS
+
+    const sameAsNext =
+      !!next &&
+      next.sender_id === curr.sender_id &&
+      nextDay !== null &&
+      nextDay.getDate() === d.getDate() &&
+      nextDay.getMonth() === d.getMonth() &&
+      nextDay.getFullYear() === d.getFullYear() &&
+      nextTime - currTime <= GROUP_WINDOW_MS
+
+    items.push({
+      type: 'message',
+      id: curr.clientId ?? curr.id,
+      message: curr,
+      showAuthorHeader: !sameAsPrev,
+      isFirstInGroup: !sameAsPrev,
+      isLastInGroup: !sameAsNext,
+    })
+  }
+
+  return items
 }
 
 export function flattenMessagePages(pages: ChatMessageView[][] | undefined): ChatMessageView[] {
@@ -41,22 +144,40 @@ interface MessageBubbleProps {
   message: ChatMessageView
   currentUserId: string | null
   repliedMessage?: ChatMessageView | null
+  showAuthorHeader?: boolean
+  isFirstInGroup?: boolean
+  isLastInGroup?: boolean
+  highlighted?: boolean
   onLongPress: (message: ChatMessageView) => void
   onToggleReaction: (messageId: string, emoji: string) => void
+  onSwipeReply?: (message: ChatMessageView) => void
+  onPressReplyQuote?: (messageId: string) => void
+  onRetryFailed?: (message: ChatMessageView) => void
+  onDismissFailed?: (message: ChatMessageView) => void
 }
 
 export const MessageBubble = memo(function MessageBubble({
   message,
   currentUserId,
   repliedMessage,
+  showAuthorHeader = true,
+  isFirstInGroup = true,
+  isLastInGroup = true,
+  highlighted = false,
   onLongPress,
   onToggleReaction,
+  onSwipeReply,
+  onPressReplyQuote,
+  onRetryFailed,
+  onDismissFailed,
 }: MessageBubbleProps) {
   const { colors } = useTheme()
   const queryClient = useQueryClient()
   const [revealedSpoiler, setRevealedSpoiler] = useState(false)
 
   const isMine = !!currentUserId && message.sender_id === currentUserId
+  const isSending = message.clientStatus === 'sending'
+  const isFailed = message.clientStatus === 'failed'
   const senderLabel = isMine
     ? 'You'
     : message.sender_username
@@ -89,221 +210,439 @@ export const MessageBubble = memo(function MessageBubble({
     ([, users]) => Array.isArray(users) && users.length > 0
   )
 
-  return (
-    <View style={[styles.wrap, isMine ? styles.wrapMine : styles.wrapOther]}>
-      <Pressable
-        onLongPress={() => {
-          hapticLight()
-          onLongPress(message)
-        }}
-        delayLongPress={260}
-        style={[
-          styles.bubble,
-          isMine ? styles.bubbleMine : styles.bubbleOther,
-          {
-            backgroundColor: isMine ? colors.surfaceContainerHighest : colors.surfaceContainer,
-            borderColor: isMine ? colors.primary : 'rgba(255,255,255,0.06)',
-          },
-        ]}
-      >
-        <View style={styles.topRow}>
-          <Text
-            style={[
-              styles.author,
-              { color: isMine ? colors.primary : colors.onSurfaceVariant },
-            ]}
-          >
-            {senderLabel}
-          </Text>
-          <View style={styles.metaRight}>
-            {epTag && (
-              <View style={[styles.epTag, { backgroundColor: 'rgba(208, 188, 255, 0.14)' }]}>
-                <Text style={[styles.epTagText, { color: colors.primary }]}>{epTag}</Text>
-              </View>
-            )}
-            <Text style={[styles.time, { color: colors.outline }]}>
-              {formatChatTime(message.created_at)}
-              {message.edited_at ? ' · edited' : ''}
-            </Text>
-            <Pressable
-              onPress={() => {
-                hapticLight()
-                onLongPress(message)
-              }}
-              hitSlop={8}
-            >
-              <Ionicons name="ellipsis-horizontal" size={14} color={colors.outline} />
-            </Pressable>
-          </View>
-        </View>
+  // UI-thread swipe-to-reply + double-tap quick reaction + quote-jump highlight
+  const translateX = useSharedValue(0)
+  const hasTriggeredSwipe = useSharedValue(false)
+  const highlightOpacity = useSharedValue(0)
 
-        {/* Quoted Reply */}
-        {message.reply_to_id && replyText ? (
-          <View
+  useEffect(() => {
+    if (!highlighted) return
+    highlightOpacity.value = 0
+    highlightOpacity.value = withSequence(
+      withTiming(1, { duration: 140, easing: Easing.out(Easing.quad) }),
+      withDelay(550, withTiming(0, { duration: 380, easing: Easing.out(Easing.cubic) })),
+    )
+  }, [highlighted, highlightOpacity])
+
+  const fireSwipeReply = useCallback(() => {
+    onSwipeReply?.(message)
+  }, [onSwipeReply, message])
+
+  const fireQuickReaction = useCallback(() => {
+    hapticLight()
+    onToggleReaction(message.id, QUICK_REACTION_EMOJI)
+  }, [onToggleReaction, message.id])
+
+  const composedGesture = useMemo(() => {
+    const pan = Gesture.Pan()
+      .enabled(Boolean(onSwipeReply) && !isFailed && !isSending)
+      .activeOffsetX(isMine ? [-999, -12] : [12, 999])
+      .failOffsetY([-10, 10])
+      .onUpdate((e) => {
+        const raw = isMine
+          ? Math.max(-72, Math.min(0, e.translationX))
+          : Math.min(72, Math.max(0, e.translationX))
+        const abs = Math.abs(raw)
+        const damped =
+          abs > SWIPE_REPLY_THRESHOLD
+            ? (SWIPE_REPLY_THRESHOLD + (abs - SWIPE_REPLY_THRESHOLD) * 0.35) * (raw < 0 ? -1 : 1)
+            : raw
+        translateX.value = damped
+
+        if (abs >= SWIPE_REPLY_THRESHOLD && !hasTriggeredSwipe.value) {
+          hasTriggeredSwipe.value = true
+          runOnJS(hapticLight)()
+        } else if (abs < SWIPE_REPLY_THRESHOLD && hasTriggeredSwipe.value) {
+          hasTriggeredSwipe.value = false
+        }
+      })
+      .onEnd((e) => {
+        if (Math.abs(e.translationX) >= SWIPE_REPLY_THRESHOLD || hasTriggeredSwipe.value) {
+          runOnJS(fireSwipeReply)()
+        }
+      })
+      .onFinalize(() => {
+        hasTriggeredSwipe.value = false
+        translateX.value = withSpring(0, { damping: 20, stiffness: 280 })
+      })
+
+    const doubleTap = Gesture.Tap()
+      .numberOfTaps(2)
+      .maxDuration(260)
+      .maxDelay(220)
+      .enabled(!isEpisodeLocked && !isFailed && !isSending)
+      .onEnd((_e, success) => {
+        if (!success) return
+        runOnJS(fireQuickReaction)()
+      })
+
+    return Gesture.Race(pan, doubleTap)
+  }, [
+    onSwipeReply,
+    isFailed,
+    isSending,
+    isMine,
+    isEpisodeLocked,
+    translateX,
+    hasTriggeredSwipe,
+    fireSwipeReply,
+    fireQuickReaction,
+  ])
+
+  const rowAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: translateX.value }],
+  }))
+
+  const replyCueStyle = useAnimatedStyle(() => {
+    const abs = Math.abs(translateX.value)
+    return {
+      opacity: interpolate(abs, [10, SWIPE_REPLY_THRESHOLD], [0, 1], 'clamp'),
+      transform: [{ scale: interpolate(abs, [10, SWIPE_REPLY_THRESHOLD], [0.65, 1.05], 'clamp') }],
+    }
+  })
+
+  const highlightOverlayStyle = useAnimatedStyle(() => ({
+    opacity: highlightOpacity.value * 0.22,
+  }))
+
+  const showTopRow = showAuthorHeader || Boolean(epTag)
+  const bubbleRadiusStyle = isMine
+    ? {
+        borderTopRightRadius: isFirstInGroup ? 16 : 6,
+        borderBottomRightRadius: isLastInGroup ? 4 : 6,
+      }
+    : {
+        borderTopLeftRadius: isFirstInGroup ? 16 : 6,
+        borderBottomLeftRadius: isLastInGroup ? 4 : 6,
+      }
+
+  return (
+    <View
+      style={[
+        styles.rowOuter,
+        {
+          marginTop: isFirstInGroup ? 8 : 2,
+          marginBottom: isLastInGroup ? 2 : 0,
+        },
+      ]}
+    >
+      {onSwipeReply && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.swipeCue,
+            isMine ? styles.swipeCueRight : styles.swipeCueLeft,
+            { backgroundColor: colors.surfaceContainerHighest },
+            replyCueStyle,
+          ]}
+        >
+          <Ionicons name="return-up-back" size={16} color={colors.primary} />
+        </Animated.View>
+      )}
+
+      <GestureDetector gesture={composedGesture}>
+        <Animated.View
+          style={[
+            styles.wrap,
+            isMine ? styles.wrapMine : styles.wrapOther,
+            isSending && { opacity: 0.78 },
+            rowAnimStyle,
+          ]}
+        >
+          <Pressable
+            onLongPress={() => {
+              if (isSending) return
+              hapticLight()
+              onLongPress(message)
+            }}
+            delayLongPress={260}
             style={[
-              styles.replyQuote,
+              styles.bubble,
+              bubbleRadiusStyle,
               {
-                borderLeftColor: colors.primary,
-                backgroundColor: 'rgba(255,255,255,0.04)',
+                backgroundColor: isMine ? colors.surfaceContainerHighest : colors.surfaceContainer,
+                borderColor: isFailed
+                  ? colors.error
+                  : isMine
+                    ? 'rgba(208, 188, 255, 0.38)'
+                    : 'rgba(255,255,255,0.06)',
               },
             ]}
           >
-            {replySender && (
-              <Text style={[styles.replyAuthor, { color: colors.primary }]} numberOfLines={1}>
-                @{replySender}
-              </Text>
-            )}
-            <Text style={[styles.replyText, { color: colors.onSurfaceVariant }]} numberOfLines={2}>
-              {replyText}
-            </Text>
-          </View>
-        ) : null}
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                StyleSheet.absoluteFill,
+                styles.highlightOverlay,
+                { backgroundColor: colors.primary },
+                highlightOverlayStyle,
+              ]}
+            />
 
-        {/* Content: Server Episode Lock / Client Spoiler / Normal */}
-        {isEpisodeLocked ? (
-          <View style={[styles.lockedBox, { backgroundColor: 'rgba(255,255,255,0.04)' }]}>
-            <Ionicons name="lock-closed-outline" size={15} color={colors.primary} />
-            <Text style={[styles.lockedText, { color: colors.onSurfaceVariant }]}>
-              Spoiler locked until you watch {epTag ?? 'this episode'}
-            </Text>
-          </View>
-        ) : isMaskedSpoiler ? (
-          <Pressable
-            onPress={() => {
-              hapticLight()
-              setRevealedSpoiler(true)
-            }}
-            style={[styles.lockedBox, { backgroundColor: 'rgba(255,255,255,0.05)' }]}
-          >
-            <Ionicons name="eye-off-outline" size={15} color={colors.primary} />
-            <Text style={[styles.lockedText, { color: colors.primary }]}>
-              Spoiler — tap to reveal
-            </Text>
-          </Pressable>
-        ) : (
-          <>
-            {message.tmdb_id && message.media_title ? (
+            {showTopRow && (
+              <View style={styles.topRow}>
+                {showAuthorHeader ? (
+                  <Text
+                    style={[
+                      styles.author,
+                      { color: isMine ? colors.primary : colors.onSurfaceVariant },
+                    ]}
+                  >
+                    {senderLabel}
+                  </Text>
+                ) : (
+                  <View />
+                )}
+                <View style={styles.metaRight}>
+                  {epTag && (
+                    <View style={[styles.epTag, { backgroundColor: 'rgba(208, 188, 255, 0.14)' }]}>
+                      <Text style={[styles.epTagText, { color: colors.primary }]}>{epTag}</Text>
+                    </View>
+                  )}
+                  {(showAuthorHeader || isLastInGroup) && (
+                    <Text style={[styles.time, { color: colors.outline }]}>
+                      {isSending ? 'Sending...' : formatChatTime(message.created_at)}
+                      {!isSending && message.edited_at ? ' · edited' : ''}
+                    </Text>
+                  )}
+                  {!isSending && !isFailed && (
+                    <Pressable
+                      onPress={() => {
+                        hapticLight()
+                        onLongPress(message)
+                      }}
+                      hitSlop={8}
+                    >
+                      <Ionicons name="ellipsis-horizontal" size={14} color={colors.outline} />
+                    </Pressable>
+                  )}
+                </View>
+              </View>
+            )}
+
+            {/* Quoted Reply (tappable to jump to quoted message) */}
+            {message.reply_to_id && replyText ? (
               <Pressable
                 onPress={() => {
+                  if (!message.reply_to_id || !onPressReplyQuote) return
                   hapticLight()
-                  if (!message.tmdb_id) return
-                  const isShow = message.media_type === 'show' || message.media_type === 'episode'
-                  prefetchTitleDetails(isShow ? 'tv' : 'movie', message.tmdb_id, queryClient)
-                  router.push({
-                    pathname: isShow ? '/show/[id]' : '/movie/[id]',
-                    params: {
-                      id: String(message.tmdb_id),
-                      title: message.media_title ?? '',
-                      poster: message.media_poster_path ?? '',
-                    },
-                  } as any)
+                  onPressReplyQuote(message.reply_to_id)
                 }}
+                disabled={!onPressReplyQuote}
                 style={[
-                  styles.mediaCard,
+                  styles.replyQuote,
                   {
-                    backgroundColor: colors.surfaceContainerLow,
-                    borderColor: 'rgba(255,255,255,0.08)',
+                    borderLeftColor: colors.primary,
+                    backgroundColor: 'rgba(255,255,255,0.04)',
                   },
                 ]}
               >
-                <View style={[styles.mediaPoster, { backgroundColor: colors.surfaceContainerHighest }]}>
-                  {posterUri ? (
-                    <Image source={{ uri: posterUri }} style={styles.mediaPosterImg} contentFit="cover" />
-                  ) : (
-                    <Ionicons name="film-outline" size={16} color={colors.outline} />
-                  )}
-                </View>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={[styles.mediaTitle, { color: colors.onSurface }]} numberOfLines={2}>
-                    {message.media_title}
+                {replySender && (
+                  <Text style={[styles.replyAuthor, { color: colors.primary }]} numberOfLines={1}>
+                    @{replySender}
                   </Text>
-                  <Text style={[styles.mediaKind, { color: colors.primary }]}>
-                    {message.media_type === 'show'
-                      ? 'TV Show · Open'
-                      : message.media_type === 'episode'
-                        ? `Episode · Open`
-                        : 'Movie · Open'}
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={16} color={colors.outlineVariant} />
+                )}
+                <Text style={[styles.replyText, { color: colors.onSurfaceVariant }]} numberOfLines={2}>
+                  {replyText}
+                </Text>
               </Pressable>
             ) : null}
 
-            {message.body.trim().length > 0 && (
-              <Text style={[styles.body, { color: colors.onSurface }]}>
-                {message.is_spoiler && (isMine || revealedSpoiler) ? '👁 ' : ''}
-                {message.body}
-              </Text>
-            )}
-          </>
-        )}
-      </Pressable>
-
-      {/* Emoji Reactions Row */}
-      {reactionEntries.length > 0 && (
-        <View style={[styles.reactionsRow, isMine ? styles.reactionsMine : styles.reactionsOther]}>
-          {reactionEntries.map(([emoji, users]) => {
-            const reacted = !!currentUserId && users.includes(currentUserId)
-            return (
+            {/* Content: Server Episode Lock / Client Spoiler / Normal */}
+            {isEpisodeLocked ? (
+              <View style={[styles.lockedBox, { backgroundColor: 'rgba(255,255,255,0.04)' }]}>
+                <Ionicons name="lock-closed-outline" size={15} color={colors.primary} />
+                <Text style={[styles.lockedText, { color: colors.onSurfaceVariant }]}>
+                  Spoiler locked until you watch {epTag ?? 'this episode'}
+                </Text>
+              </View>
+            ) : isMaskedSpoiler ? (
               <Pressable
-                key={emoji}
                 onPress={() => {
                   hapticLight()
-                  onToggleReaction(message.id, emoji)
+                  setRevealedSpoiler(true)
                 }}
-                style={[
-                  styles.reactionPill,
-                  {
-                    backgroundColor: reacted
-                      ? 'rgba(208, 188, 255, 0.2)'
-                      : colors.surfaceContainer,
-                    borderColor: reacted ? colors.primary : 'rgba(255,255,255,0.08)',
-                  },
-                ]}
+                style={[styles.lockedBox, { backgroundColor: 'rgba(255,255,255,0.05)' }]}
               >
-                <Text style={styles.reactionEmoji}>{emoji}</Text>
-                <Text
-                  style={[
-                    styles.reactionCount,
-                    { color: reacted ? colors.primary : colors.onSurfaceVariant },
-                  ]}
-                >
-                  {users.length}
+                <Ionicons name="eye-off-outline" size={15} color={colors.primary} />
+                <Text style={[styles.lockedText, { color: colors.primary }]}>
+                  Spoiler — tap to reveal
                 </Text>
               </Pressable>
-            )
-          })}
-        </View>
-      )}
+            ) : (
+              <>
+                {message.tmdb_id && message.media_title ? (
+                  <Pressable
+                    onPress={() => {
+                      hapticLight()
+                      if (!message.tmdb_id) return
+                      const isShow = message.media_type === 'show' || message.media_type === 'episode'
+                      prefetchTitleDetails(isShow ? 'tv' : 'movie', message.tmdb_id, queryClient)
+                      router.push({
+                        pathname: isShow ? '/show/[id]' : '/movie/[id]',
+                        params: {
+                          id: String(message.tmdb_id),
+                          title: message.media_title ?? '',
+                          poster: message.media_poster_path ?? '',
+                        },
+                      } as any)
+                    }}
+                    style={[
+                      styles.mediaCard,
+                      {
+                        backgroundColor: colors.surfaceContainerLow,
+                        borderColor: 'rgba(255,255,255,0.08)',
+                      },
+                    ]}
+                  >
+                    <View style={[styles.mediaPoster, { backgroundColor: colors.surfaceContainerHighest }]}>
+                      {posterUri ? (
+                        <Image source={{ uri: posterUri }} style={styles.mediaPosterImg} contentFit="cover" />
+                      ) : (
+                        <Ionicons name="film-outline" size={16} color={colors.outline} />
+                      )}
+                    </View>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={[styles.mediaTitle, { color: colors.onSurface }]} numberOfLines={2}>
+                        {message.media_title}
+                      </Text>
+                      <Text style={[styles.mediaKind, { color: colors.primary }]}>
+                        {message.media_type === 'show'
+                          ? 'TV Show · Open'
+                          : message.media_type === 'episode'
+                            ? `Episode · Open`
+                            : 'Movie · Open'}
+                      </Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={16} color={colors.outlineVariant} />
+                  </Pressable>
+                ) : null}
+
+                {message.body.trim().length > 0 && (
+                  <Text style={[styles.body, { color: colors.onSurface }]}>
+                    {message.is_spoiler && (isMine || revealedSpoiler) ? '👁 ' : ''}
+                    {message.body}
+                  </Text>
+                )}
+
+                {!showTopRow && (isLastInGroup || isSending || message.edited_at) && (
+                  <Text style={[styles.inlineMetaTime, { color: colors.outline }]}>
+                    {isSending ? 'Sending...' : formatChatTime(message.created_at)}
+                    {!isSending && message.edited_at ? ' · edited' : ''}
+                  </Text>
+                )}
+              </>
+            )}
+          </Pressable>
+
+          {/* Optimistic Failure Retry Controls */}
+          {isFailed && (
+            <View style={styles.failedRow}>
+              <Pressable
+                onPress={() => onRetryFailed?.(message)}
+                style={[styles.failedPill, { backgroundColor: 'rgba(239, 68, 68, 0.16)' }]}
+              >
+                <Ionicons name="refresh" size={12} color={colors.error} />
+                <Text style={[styles.failedText, { color: colors.error }]}>Failed · Tap to retry</Text>
+              </Pressable>
+              {onDismissFailed && (
+                <Pressable onPress={() => onDismissFailed(message)} hitSlop={8}>
+                  <Ionicons name="close-circle" size={16} color={colors.outline} />
+                </Pressable>
+              )}
+            </View>
+          )}
+
+          {/* Emoji Reactions Row */}
+          {reactionEntries.length > 0 && (
+            <View style={[styles.reactionsRow, isMine ? styles.reactionsMine : styles.reactionsOther]}>
+              {reactionEntries.map(([emoji, users]) => {
+                const reacted = !!currentUserId && users.includes(currentUserId)
+                return (
+                  <Pressable
+                    key={emoji}
+                    onPress={() => {
+                      hapticLight()
+                      onToggleReaction(message.id, emoji)
+                    }}
+                    style={[
+                      styles.reactionPill,
+                      {
+                        backgroundColor: reacted
+                          ? 'rgba(208, 188, 255, 0.2)'
+                          : colors.surfaceContainer,
+                        borderColor: reacted ? colors.primary : 'rgba(255,255,255,0.08)',
+                      },
+                    ]}
+                  >
+                    <Text style={styles.reactionEmoji}>{emoji}</Text>
+                    <Text
+                      style={[
+                        styles.reactionCount,
+                        { color: reacted ? colors.primary : colors.onSurfaceVariant },
+                      ]}
+                    >
+                      {users.length}
+                    </Text>
+                  </Pressable>
+                )
+              })}
+            </View>
+          )}
+        </Animated.View>
+      </GestureDetector>
     </View>
   )
 })
 
 const styles = StyleSheet.create({
+  rowOuter: {
+    width: '100%',
+    position: 'relative',
+    justifyContent: 'center',
+  },
+  swipeCue: {
+    position: 'absolute',
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  swipeCueLeft: { left: 4 },
+  swipeCueRight: { right: 4 },
   wrap: { maxWidth: '88%', gap: 4 },
   wrapMine: { alignSelf: 'flex-end', alignItems: 'flex-end' },
   wrapOther: { alignSelf: 'flex-start', alignItems: 'flex-start' },
   bubble: {
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 9,
     gap: 6,
-    minWidth: 140,
+    minWidth: 120,
+    overflow: 'hidden',
   },
-  bubbleMine: { borderBottomRightRadius: 4 },
-  bubbleOther: { borderBottomLeftRadius: 4 },
+  highlightOverlay: {
+    borderRadius: 15,
+  },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
   },
-  author: { fontFamily: 'Inter', fontSize: 11, fontWeight: '700' },
+  author: { fontFamily: 'Inter_700Bold', fontSize: 11 },
   metaRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   epTag: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: 6 },
-  epTagText: { fontFamily: 'Inter', fontSize: 10, fontWeight: '700' },
-  time: { fontFamily: 'Inter', fontSize: 10 },
+  epTagText: { fontFamily: 'Inter_700Bold', fontSize: 10 },
+  time: { fontFamily: 'Inter_400Regular', fontSize: 10 },
+  inlineMetaTime: {
+    fontFamily: 'Inter_400Regular',
+    fontSize: 10,
+    alignSelf: 'flex-end',
+    marginTop: -2,
+  },
   replyQuote: {
     borderLeftWidth: 2,
     paddingLeft: 8,
@@ -311,8 +650,8 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     gap: 1,
   },
-  replyAuthor: { fontFamily: 'Inter', fontSize: 11, fontWeight: '700' },
-  replyText: { fontFamily: 'Inter', fontSize: 12 },
+  replyAuthor: { fontFamily: 'Inter_700Bold', fontSize: 11 },
+  replyText: { fontFamily: 'Inter_400Regular', fontSize: 12 },
   lockedBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -321,7 +660,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 10,
   },
-  lockedText: { fontFamily: 'Inter', fontSize: 12, fontWeight: '600' },
+  lockedText: { fontFamily: 'Inter_600SemiBold', fontSize: 12 },
   mediaCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -339,9 +678,24 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   mediaPosterImg: { width: '100%', height: '100%' },
-  mediaTitle: { fontFamily: 'Inter', fontSize: 13, fontWeight: '700' },
-  mediaKind: { fontFamily: 'Inter', fontSize: 11, fontWeight: '600' },
-  body: { fontFamily: 'Inter', fontSize: 14, lineHeight: 19 },
+  mediaTitle: { fontFamily: 'Inter_700Bold', fontSize: 13 },
+  mediaKind: { fontFamily: 'Inter_600SemiBold', fontSize: 11 },
+  body: { fontFamily: 'Inter_400Regular', fontSize: 14, lineHeight: 19 },
+  failedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 2,
+  },
+  failedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  failedText: { fontFamily: 'Inter_600SemiBold', fontSize: 11 },
   reactionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
   reactionsMine: { justifyContent: 'flex-end' },
   reactionsOther: { justifyContent: 'flex-start' },
@@ -355,5 +709,5 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   reactionEmoji: { fontSize: 12 },
-  reactionCount: { fontFamily: 'Inter', fontSize: 11, fontWeight: '700' },
+  reactionCount: { fontFamily: 'Inter_700Bold', fontSize: 11 },
 })

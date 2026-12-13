@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -9,6 +12,7 @@ import {
   Text,
   View,
 } from 'react-native'
+import { FlashList, type FlashListRef } from '@shopify/flash-list'
 import { Stack, router, useLocalSearchParams } from 'expo-router'
 import Animated from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -20,7 +24,9 @@ import { useAuth } from '@/contexts/AuthContext'
 import { OverlaySheet } from '@/components/ui/OverlaySheet'
 import {
   MessageBubble,
+  buildChatListItems,
   flattenMessagePages,
+  type ChatListItem,
 } from '@/components/chat/MessageBubble'
 import { ChatComposer } from '@/components/chat/ChatComposer'
 import { MessageActionSheet } from '@/components/chat/MessageActionSheet'
@@ -30,6 +36,7 @@ import { setActiveConversationId } from '@/hooks/useFriendRealtimeAlerts'
 import { prefetchTitleDetails } from '@/lib/queries/prefetch'
 import { useFriendships, useMyProfile } from '@/lib/queries/friends'
 import {
+  removeOptimisticThreadMessage,
   useAddShowClubMember,
   useChatThreads,
   useClubMemberProgress,
@@ -45,6 +52,72 @@ import {
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
 import type { ChatMediaAttachment, ChatMessageView } from '@/types'
 import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
+
+interface SendPayload {
+  body: string
+  replyToId: string | null
+  isSpoiler: boolean
+  spoilerSeason: number | null
+  spoilerEpisode: number | null
+  attachment: ChatMediaAttachment | null
+}
+
+/**
+ * Isolates useTypingIndicator subscriptions so typing broadcasts never
+ * re-render ChatThreadScreen or its FlashList.
+ */
+const ThreadComposerDock = memo(function ThreadComposerDock({
+  threadId,
+  userId,
+  username,
+  placeholder,
+  keyboardOpen,
+  isPending,
+  replyingTo,
+  editingMessage,
+  showEpisodeLockOption,
+  onCancelReplyOrEdit,
+  onFocusInput,
+  onSend,
+  onSaveEdit,
+}: {
+  threadId: string
+  userId: string | null
+  username: string | null
+  placeholder: string
+  keyboardOpen: boolean
+  isPending: boolean
+  replyingTo: ChatMessageView | null
+  editingMessage: ChatMessageView | null
+  showEpisodeLockOption: boolean
+  onCancelReplyOrEdit: () => void
+  onFocusInput: () => void
+  onSend: (payload: SendPayload) => Promise<void>
+  onSaveEdit: (messageId: string, newBody: string) => Promise<void>
+}) {
+  const { typingLabel, notifyTyping } = useTypingIndicator(
+    threadId ? `thread:${threadId}` : null,
+    userId,
+    username,
+  )
+
+  return (
+    <ChatComposer
+      placeholder={placeholder}
+      keyboardOpen={keyboardOpen}
+      isPending={isPending}
+      typingLabel={typingLabel}
+      replyingTo={replyingTo}
+      editingMessage={editingMessage}
+      showEpisodeLockOption={showEpisodeLockOption}
+      onCancelReplyOrEdit={onCancelReplyOrEdit}
+      onTyping={notifyTyping}
+      onFocusInput={onFocusInput}
+      onSend={onSend}
+      onSaveEdit={onSaveEdit}
+    />
+  )
+})
 
 export default function ChatThreadScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -86,14 +159,16 @@ export default function ChatThreadScreen() {
   const leaveOrDelete = useLeaveOrDeleteClub()
 
   const { keyboardOpen, animatedPaddingStyle, onLayout } = useKeyboardOverlap(true)
-  const { typingLabel, notifyTyping } = useTypingIndicator(
-    threadId ? `thread:${threadId}` : null,
-    user?.id ?? null,
-    myProfile?.username ?? null
-  )
 
-  const scrollRef = useRef<ScrollView>(null)
+  const listRef = useRef<FlashListRef<ChatListItem>>(null)
+  const isNearBottomRef = useRef(true)
+  const lastReadIncomingIdRef = useRef<string | null>(null)
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const retryPayloadsRef = useRef<Map<string, SendPayload>>(new Map())
+
   const [refreshing, setRefreshing] = useState(false)
+  const [showScrollBottom, setShowScrollBottom] = useState(false)
+  const [highlightedId, setHighlightedId] = useState<string | null>(null)
   const [replyingTo, setReplyingTo] = useState<ChatMessageView | null>(null)
   const [editingMsg, setEditingMsg] = useState<ChatMessageView | null>(null)
   const [actionTarget, setActionTarget] = useState<ChatMessageView | null>(null)
@@ -101,11 +176,20 @@ export default function ChatThreadScreen() {
 
   const messages = useMemo(() => flattenMessagePages(msgPages?.pages), [msgPages?.pages])
   const messageMap = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages])
+  const listItems = useMemo(() => buildChatListItems(messages), [messages])
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current)
+    }
+  }, [])
 
   useEffect(() => {
     if (!threadId) return
     setActiveConversationId(threadId)
-    markRead.mutate(threadId)
+    if ((thread?.unread_count ?? 1) > 0) {
+      markRead.mutate(threadId)
+    }
     return () => {
       setActiveConversationId(null)
     }
@@ -113,18 +197,39 @@ export default function ChatThreadScreen() {
   }, [threadId])
 
   useEffect(() => {
-    if (threadId && messages.length > 0) {
+    if (!threadId || messages.length === 0) return
+    const latest = messages[messages.length - 1]
+    if (
+      latest &&
+      latest.sender_id !== user?.id &&
+      !latest.clientStatus &&
+      latest.id !== lastReadIncomingIdRef.current
+    ) {
+      lastReadIncomingIdRef.current = latest.id
       markRead.mutate(threadId)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [threadId, messages.length])
+  }, [threadId, messages, user?.id])
+
+  const scrollToBottom = useCallback((animated = true) => {
+    listRef.current?.scrollToEnd({ animated })
+  }, [])
 
   useEffect(() => {
-    if (keyboardOpen) {
-      const t = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100)
+    if (keyboardOpen && isNearBottomRef.current) {
+      const t = setTimeout(() => scrollToBottom(true), 80)
       return () => clearTimeout(t)
     }
-  }, [keyboardOpen])
+  }, [keyboardOpen, scrollToBottom])
+
+  const handleListScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
+    const distanceFromBottom = contentSize.height - layoutMeasurement.height - contentOffset.y
+    const nearBottom = distanceFromBottom < 140
+    isNearBottomRef.current = nearBottom
+    const shouldShowPill = distanceFromBottom > 200
+    setShowScrollBottom((prev) => (prev === shouldShowPill ? prev : shouldShowPill))
+  }, [])
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true)
@@ -145,60 +250,153 @@ export default function ChatThreadScreen() {
     : thread?.partner?.display_name ||
       (thread?.partner?.username ? `@${thread.partner.username}` : 'Direct Chat')
 
-  const handleSend = async (payload: {
-    body: string
-    replyToId: string | null
-    isSpoiler: boolean
-    spoilerSeason: number | null
-    spoilerEpisode: number | null
-    attachment: ChatMediaAttachment | null
-  }) => {
-    try {
-      await sendMessage.mutateAsync({
-        threadId,
-        body: payload.body,
-        replyToId: payload.replyToId,
-        isSpoiler: payload.isSpoiler,
-        spoilerSeason: payload.spoilerSeason,
-        spoilerEpisode: payload.spoilerEpisode,
-        attachment: payload.attachment,
-      })
-      hapticSuccess()
+  const dispatchSend = useCallback(
+    async (payload: SendPayload, clientId: string, replyCtx?: ChatMessageView | null) => {
+      retryPayloadsRef.current.set(clientId, payload)
+      try {
+        await sendMessage.mutateAsync({
+          threadId,
+          body: payload.body,
+          clientId,
+          replyToId: payload.replyToId,
+          replySenderUsername: replyCtx?.sender_username ?? replyCtx?.sender_display_name ?? null,
+          replyBody: replyCtx
+            ? replyCtx.spoiler_locked || replyCtx.is_spoiler
+              ? '🔒 Spoiler message'
+              : replyCtx.body || replyCtx.media_title || null
+            : null,
+          isSpoiler: payload.isSpoiler,
+          spoilerSeason: payload.spoilerSeason,
+          spoilerEpisode: payload.spoilerEpisode,
+          attachment: payload.attachment,
+        })
+        retryPayloadsRef.current.delete(clientId)
+      } catch (err) {
+        Toast.show({
+          type: 'error',
+          text1: 'Message failed to send',
+          text2: err instanceof Error ? err.message : 'Tap retry on the message.',
+        })
+      }
+    },
+    [sendMessage, threadId],
+  )
+
+  const handleSend = useCallback(
+    async (payload: SendPayload) => {
+      const clientId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+      const replyCtx = replyingTo
       setReplyingTo(null)
-      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 90)
-    } catch (err) {
-      Toast.show({
-        type: 'error',
-        text1: 'Could not send message',
-        text2: err instanceof Error ? err.message : 'Try again.',
-      })
-    }
-  }
+      hapticLight()
+      requestAnimationFrame(() => scrollToBottom(true))
+      await dispatchSend(payload, clientId, replyCtx)
+    },
+    [replyingTo, scrollToBottom, dispatchSend],
+  )
 
-  const handleSaveEdit = async (messageId: string, newBody: string) => {
-    try {
-      await editMessage.mutateAsync({ threadId, messageId, body: newBody })
-      hapticSuccess()
-      setEditingMsg(null)
-    } catch (err) {
-      Toast.show({
-        type: 'error',
-        text1: 'Could not update message',
-        text2: err instanceof Error ? err.message : 'Try again.',
-      })
-    }
-  }
+  const handleRetryFailed = useCallback(
+    (msg: ChatMessageView) => {
+      const key = msg.clientId ?? msg.id
+      const saved = retryPayloadsRef.current.get(key)
+      const payload: SendPayload = saved ?? {
+        body: msg.body,
+        replyToId: msg.reply_to_id,
+        isSpoiler: msg.is_spoiler,
+        spoilerSeason: msg.spoiler_season ?? null,
+        spoilerEpisode: msg.spoiler_episode ?? null,
+        attachment:
+          msg.tmdb_id && msg.media_type && msg.media_title
+            ? {
+                media_type: msg.media_type,
+                tmdb_id: msg.tmdb_id,
+                season_number: msg.season_number,
+                episode_number: msg.episode_number,
+                media_title: msg.media_title,
+                media_poster_path: msg.media_poster_path,
+              }
+            : null,
+      }
+      void dispatchSend(payload, key)
+    },
+    [dispatchSend],
+  )
 
-  const handleDelete = (msg: ChatMessageView) => {
-    Alert.alert('Delete message', 'Remove this message for everyone?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => deleteMessage.mutate({ threadId, messageId: msg.id }),
-      },
-    ])
-  }
+  const handleDismissFailed = useCallback(
+    (msg: ChatMessageView) => {
+      const key = msg.clientId ?? msg.id
+      retryPayloadsRef.current.delete(key)
+      removeOptimisticThreadMessage(queryClient, threadId, key)
+    },
+    [queryClient, threadId],
+  )
+
+  const handleSwipeReply = useCallback((msg: ChatMessageView) => {
+    setEditingMsg(null)
+    setReplyingTo(msg)
+  }, [])
+
+  const handleToggleReaction = useCallback(
+    (messageId: string, emoji: string) => {
+      toggleReaction.mutate({ threadId, messageId, emoji })
+    },
+    [toggleReaction, threadId],
+  )
+
+  const handlePressReplyQuote = useCallback(
+    (targetMessageId: string) => {
+      const index = listItems.findIndex(
+        (item) =>
+          item.type === 'message' &&
+          (item.message.id === targetMessageId || item.message.clientId === targetMessageId),
+      )
+      if (index < 0) {
+        Toast.show({
+          type: 'info',
+          text1: 'Message is further up in history',
+          text2: 'Scroll up to load older messages.',
+        })
+        return
+      }
+      listRef.current
+        ?.scrollToIndex({ index, animated: true, viewPosition: 0.45 })
+        .catch(() => {})
+      setHighlightedId(targetMessageId)
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current)
+      highlightTimerRef.current = setTimeout(() => setHighlightedId(null), 1150)
+    },
+    [listItems],
+  )
+
+  const handleSaveEdit = useCallback(
+    async (messageId: string, newBody: string) => {
+      try {
+        await editMessage.mutateAsync({ threadId, messageId, body: newBody })
+        hapticSuccess()
+        setEditingMsg(null)
+      } catch (err) {
+        Toast.show({
+          type: 'error',
+          text1: 'Could not update message',
+          text2: err instanceof Error ? err.message : 'Try again.',
+        })
+      }
+    },
+    [editMessage, threadId],
+  )
+
+  const handleDelete = useCallback(
+    (msg: ChatMessageView) => {
+      Alert.alert('Delete message', 'Remove this message for everyone?', [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => deleteMessage.mutate({ threadId, messageId: msg.id }),
+        },
+      ])
+    },
+    [deleteMessage, threadId],
+  )
 
   const handleClubAction = () => {
     if (!thread || !isClub) return
@@ -339,13 +537,10 @@ export default function ChatThreadScreen() {
       {/* Messages */}
       {isLoading ? (
         <ActivityIndicator color={colors.primary} style={{ marginTop: 40, flex: 1 }} />
-      ) : (
+      ) : listItems.length === 0 ? (
         <ScrollView
-          ref={scrollRef}
           style={{ flex: 1 }}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ padding: 16, paddingBottom: 20, gap: 10, flexGrow: 1 }}
-          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ padding: 16, flexGrow: 1 }}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -355,57 +550,139 @@ export default function ChatThreadScreen() {
             />
           }
         >
-          {hasNextPage && (
+          <View style={styles.empty}>
+            <Ionicons
+              name={isClub ? 'lock-closed-outline' : 'chatbubbles-outline'}
+              size={40}
+              color={colors.outlineVariant}
+            />
+            <Text style={[styles.emptyTitle, { color: colors.onSurface }]}>
+              {isClub ? 'Spoiler-safe club ready' : 'Start the conversation'}
+            </Text>
+            <Text style={[styles.emptySub, { color: colors.onSurfaceVariant }]}>
+              {isClub
+                ? 'Tap the lock icon below to gate a message to a specific episode so nobody ahead spoils friends catching up.'
+                : 'Send a note or tap + to share a movie or show card.'}
+            </Text>
+          </View>
+        </ScrollView>
+      ) : (
+        <View style={{ flex: 1 }}>
+          <FlashList
+            ref={listRef}
+            data={listItems}
+            keyExtractor={(item) => item.id}
+            getItemType={(item) => item.type}
+            maintainVisibleContentPosition={{
+              startRenderingFromBottom: true,
+              autoscrollToBottomThreshold: 140,
+              animateAutoScrollToBottom: true,
+            }}
+            onStartReached={() => {
+              if (hasNextPage && !isFetchingNextPage) {
+                fetchNextPage()
+              }
+            }}
+            onStartReachedThreshold={0.25}
+            onScroll={handleListScroll}
+            scrollEventThrottle={32}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                tintColor={colors.primary}
+                colors={[colors.primary]}
+              />
+            }
+            ListHeaderComponent={
+              isFetchingNextPage ? (
+                <ActivityIndicator
+                  size="small"
+                  color={colors.primary}
+                  style={{ marginVertical: 10 }}
+                />
+              ) : hasNextPage ? (
+                <Pressable
+                  onPress={() => fetchNextPage()}
+                  style={[styles.loadOlderBtn, { backgroundColor: colors.surfaceContainer }]}
+                >
+                  <Text style={[styles.loadOlderText, { color: colors.primary }]}>
+                    Load older messages
+                  </Text>
+                </Pressable>
+              ) : null
+            }
+            renderItem={({ item }) => {
+              if (item.type === 'date') {
+                return (
+                  <View style={styles.dateDividerWrap}>
+                    <View
+                      style={[styles.dateDividerPill, { backgroundColor: colors.surfaceContainer }]}
+                    >
+                      <Text style={[styles.dateDividerText, { color: colors.onSurfaceVariant }]}>
+                        {item.label}
+                      </Text>
+                    </View>
+                  </View>
+                )
+              }
+              const msg = item.message
+              return (
+                <MessageBubble
+                  message={msg}
+                  currentUserId={user?.id ?? null}
+                  repliedMessage={msg.reply_to_id ? messageMap.get(msg.reply_to_id) : null}
+                  showAuthorHeader={item.showAuthorHeader}
+                  isFirstInGroup={item.isFirstInGroup}
+                  isLastInGroup={item.isLastInGroup}
+                  highlighted={
+                    highlightedId !== null &&
+                    (msg.id === highlightedId || msg.clientId === highlightedId)
+                  }
+                  onLongPress={setActionTarget}
+                  onToggleReaction={handleToggleReaction}
+                  onSwipeReply={handleSwipeReply}
+                  onPressReplyQuote={handlePressReplyQuote}
+                  onRetryFailed={handleRetryFailed}
+                  onDismissFailed={handleDismissFailed}
+                />
+              )
+            }}
+          />
+
+          {showScrollBottom && (
             <Pressable
-              onPress={() => fetchNextPage()}
-              disabled={isFetchingNextPage}
-              style={[styles.loadOlderBtn, { backgroundColor: colors.surfaceContainer }]}
+              onPress={() => {
+                hapticLight()
+                scrollToBottom(true)
+              }}
+              accessibilityLabel="Jump to latest messages"
+              style={[
+                styles.scrollBottomBtn,
+                {
+                  backgroundColor: colors.surfaceContainerHighest,
+                  borderColor: 'rgba(208, 188, 255, 0.35)',
+                },
+              ]}
             >
-              <Text style={[styles.loadOlderText, { color: colors.primary }]}>
-                {isFetchingNextPage ? 'Loading...' : 'Load older messages'}
-              </Text>
+              <Ionicons name="chevron-down" size={20} color={colors.primary} />
             </Pressable>
           )}
-
-          {messages.length === 0 ? (
-            <View style={styles.empty}>
-              <Ionicons
-                name={isClub ? 'lock-closed-outline' : 'chatbubbles-outline'}
-                size={40}
-                color={colors.outlineVariant}
-              />
-              <Text style={[styles.emptyTitle, { color: colors.onSurface }]}>
-                {isClub ? 'Spoiler-safe club ready' : 'Start the conversation'}
-              </Text>
-              <Text style={[styles.emptySub, { color: colors.onSurfaceVariant }]}>
-                {isClub
-                  ? 'Tap the lock icon below to gate a message to a specific episode so nobody ahead spoils friends catching up.'
-                  : 'Send a note or tap + to share a movie or show card.'}
-              </Text>
-            </View>
-          ) : (
-            messages.map((msg) => (
-              <MessageBubble
-                key={msg.id}
-                message={msg}
-                currentUserId={user?.id ?? null}
-                repliedMessage={msg.reply_to_id ? messageMap.get(msg.reply_to_id) : null}
-                onLongPress={setActionTarget}
-                onToggleReaction={(messageId, emoji) =>
-                  toggleReaction.mutate({ threadId, messageId, emoji })
-                }
-              />
-            ))
-          )}
-        </ScrollView>
+        </View>
       )}
 
-      {/* Pinned Composer */}
-      <ChatComposer
+      {/* Pinned Composer (isolated typing indicator state) */}
+      <ThreadComposerDock
+        threadId={threadId}
+        userId={user?.id ?? null}
+        username={myProfile?.username ?? null}
         placeholder={isClub ? 'Discuss the show (lock spoilers with 🔒)...' : 'Message...'}
         keyboardOpen={keyboardOpen}
-        isPending={sendMessage.isPending || editMessage.isPending}
-        typingLabel={typingLabel}
+        isPending={editMessage.isPending}
         replyingTo={replyingTo}
         editingMessage={editingMsg}
         showEpisodeLockOption={Boolean(isClub)}
@@ -413,10 +690,11 @@ export default function ChatThreadScreen() {
           setReplyingTo(null)
           setEditingMsg(null)
         }}
-        onTyping={notifyTyping}
-        onFocusInput={() =>
-          setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 140)
-        }
+        onFocusInput={() => {
+          if (isNearBottomRef.current) {
+            setTimeout(() => scrollToBottom(true), 120)
+          }
+        }}
         onSend={handleSend}
         onSaveEdit={handleSaveEdit}
       />
@@ -491,8 +769,8 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
     gap: 12,
   },
-  headerTitle: { fontFamily: 'Inter', fontSize: 18, fontWeight: '700' },
-  headerSub: { fontFamily: 'Inter', fontSize: 12, marginTop: 1 },
+  headerTitle: { fontFamily: 'Inter_700Bold', fontSize: 18 },
+  headerSub: { fontFamily: 'Inter_400Regular', fontSize: 12, marginTop: 1 },
   progressStrip: {
     paddingHorizontal: 18,
     paddingBottom: 10,
@@ -506,16 +784,42 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 999,
   },
-  progressUser: { fontFamily: 'Inter', fontSize: 12, fontWeight: '600' },
-  progressBadge: { fontFamily: 'Inter', fontSize: 12, fontWeight: '700' },
+  progressUser: { fontFamily: 'Inter_600SemiBold', fontSize: 12 },
+  progressBadge: { fontFamily: 'Inter_700Bold', fontSize: 12 },
   loadOlderBtn: {
     alignSelf: 'center',
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: 999,
-    marginBottom: 4,
+    marginBottom: 8,
   },
-  loadOlderText: { fontFamily: 'Inter', fontSize: 12, fontWeight: '700' },
+  loadOlderText: { fontFamily: 'Inter_700Bold', fontSize: 12 },
+  dateDividerWrap: {
+    alignItems: 'center',
+    marginVertical: 10,
+  },
+  dateDividerPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  dateDividerText: { fontFamily: 'Inter_600SemiBold', fontSize: 11 },
+  scrollBottomBtn: {
+    position: 'absolute',
+    right: 16,
+    bottom: 14,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.3,
+    shadowRadius: 6,
+    elevation: 5,
+  },
   empty: {
     flex: 1,
     alignItems: 'center',
@@ -523,14 +827,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 28,
     gap: 8,
   },
-  emptyTitle: { fontFamily: 'Inter', fontSize: 17, fontWeight: '700', marginTop: 4 },
-  emptySub: { fontFamily: 'Inter', fontSize: 13, textAlign: 'center', lineHeight: 19 },
-  sheetTitle: { fontFamily: 'Inter', fontSize: 18, fontWeight: '700', marginBottom: 8 },
+  emptyTitle: { fontFamily: 'Inter_700Bold', fontSize: 17, marginTop: 4 },
+  emptySub: { fontFamily: 'Inter_400Regular', fontSize: 13, textAlign: 'center', lineHeight: 19 },
+  sheetTitle: { fontFamily: 'Inter_700Bold', fontSize: 18, marginBottom: 8 },
   inviteRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 12,
   },
-  inviteName: { fontFamily: 'Inter', fontSize: 15, fontWeight: '600' },
+  inviteName: { fontFamily: 'Inter_600SemiBold', fontSize: 15 },
 })

@@ -1,6 +1,7 @@
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -12,27 +13,181 @@ import { Stack, router } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Image } from 'expo-image'
 import { Ionicons } from '@expo/vector-icons'
+import { useQueryClient } from '@tanstack/react-query'
+import ReanimatedSwipeable, {
+  type SwipeableMethods,
+} from 'react-native-gesture-handler/ReanimatedSwipeable'
 import Toast from 'react-native-toast-message'
 import { useTheme } from '@/contexts/ThemeContext'
+import { useAuth } from '@/contexts/AuthContext'
 import { OverlaySheet } from '@/components/ui/OverlaySheet'
 import { useFriendships } from '@/lib/queries/friends'
-import { useChatThreads, useGetOrCreateDmThread } from '@/lib/queries/chats'
+import {
+  prefetchThreadMessages,
+  useChatThreads,
+  useGetOrCreateDmThread,
+  useLeaveOrDeleteClub,
+  useSetThreadMuted,
+} from '@/lib/queries/chats'
 import { useSharedLists, useSharedListUnreadCounts } from '@/lib/queries/sharedLists'
 import { formatChatTime } from '@/components/chat/MessageBubble'
 import { getImageUrl } from '@/lib/tmdb'
 import { hapticLight } from '@/utils/haptics'
+import type { ChatThreadSummary } from '@/types'
 import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
+
+const ThreadRow = memo(function ThreadRow({
+  thread,
+  isOwner,
+  onOpen,
+  onToggleMute,
+  onLeaveClub,
+}: {
+  thread: ChatThreadSummary
+  isOwner: boolean
+  onOpen: (t: ChatThreadSummary) => void
+  onToggleMute: (t: ChatThreadSummary) => void
+  onLeaveClub: (t: ChatThreadSummary) => void
+}) {
+  const { colors } = useTheme()
+  const swipeRef = useRef<SwipeableMethods>(null)
+  const isClub = thread.kind === 'club'
+  const displayTitle = isClub
+    ? thread.title || 'Show Club'
+    : thread.partner?.display_name ||
+      (thread.partner?.username ? `@${thread.partner.username}` : 'Friend')
+  const posterUri = isClub ? getImageUrl(thread.poster_path, 'w185') : null
+  const initial = displayTitle[0]?.toUpperCase() ?? 'C'
+
+  const renderRightActions = () => (
+    <View style={styles.swipeActions}>
+      <Pressable
+        onPress={() => {
+          swipeRef.current?.close()
+          hapticLight()
+          onToggleMute(thread)
+        }}
+        style={[styles.swipeActionBtn, { backgroundColor: colors.surfaceContainerHighest }]}
+      >
+        <Ionicons
+          name={thread.muted ? 'notifications-outline' : 'notifications-off-outline'}
+          size={18}
+          color={colors.primary}
+        />
+        <Text style={[styles.swipeActionText, { color: colors.onSurface }]}>
+          {thread.muted ? 'Unmute' : 'Mute'}
+        </Text>
+      </Pressable>
+
+      {isClub && (
+        <Pressable
+          onPress={() => {
+            swipeRef.current?.close()
+            hapticLight()
+            onLeaveClub(thread)
+          }}
+          style={[styles.swipeActionBtn, { backgroundColor: 'rgba(239, 68, 68, 0.2)' }]}
+        >
+          <Ionicons
+            name={isOwner ? 'trash-outline' : 'exit-outline'}
+            size={18}
+            color={colors.error}
+          />
+          <Text style={[styles.swipeActionText, { color: colors.error }]}>
+            {isOwner ? 'Delete' : 'Leave'}
+          </Text>
+        </Pressable>
+      )}
+    </View>
+  )
+
+  return (
+    <ReanimatedSwipeable
+      ref={swipeRef}
+      friction={2}
+      rightThreshold={40}
+      overshootRight={false}
+      renderRightActions={renderRightActions}
+    >
+      <Pressable
+        onPress={() => {
+          hapticLight()
+          onOpen(thread)
+        }}
+        style={[
+          styles.threadCard,
+          {
+            backgroundColor: colors.surfaceContainer,
+            borderColor: thread.unread_count > 0 ? colors.primary : 'rgba(255,255,255,0.06)',
+          },
+        ]}
+      >
+        <View style={[styles.avatar, { backgroundColor: colors.surfaceContainerHighest }]}>
+          {posterUri ? (
+            <Image source={{ uri: posterUri }} style={styles.avatarImg} contentFit="cover" />
+          ) : (
+            <Text style={[styles.avatarText, { color: colors.primary }]}>{initial}</Text>
+          )}
+        </View>
+
+        <View style={{ flex: 1, gap: 3 }}>
+          <View style={styles.topMeta}>
+            <Text style={[styles.cardTitle, { color: colors.onSurface, flex: 1 }]} numberOfLines={1}>
+              {displayTitle}
+            </Text>
+            {thread.muted && (
+              <Ionicons name="notifications-off-outline" size={14} color={colors.outline} />
+            )}
+            {thread.last_message_at && (
+              <Text style={[styles.timeText, { color: colors.outline }]}>
+                {formatChatTime(thread.last_message_at)}
+              </Text>
+            )}
+          </View>
+
+          <View style={styles.bottomMeta}>
+            <Text
+              style={[
+                styles.previewText,
+                {
+                  color: thread.unread_count > 0 ? colors.onSurface : colors.onSurfaceVariant,
+                  fontFamily: thread.unread_count > 0 ? 'Inter_600SemiBold' : 'Inter_400Regular',
+                },
+              ]}
+              numberOfLines={1}
+            >
+              {isClub ? `🎬 ${thread.member_count} members · ` : ''}
+              {thread.last_message_preview || 'Say hello!'}
+            </Text>
+
+            {thread.unread_count > 0 && (
+              <View style={[styles.unreadPill, { backgroundColor: colors.primary }]}>
+                <Text style={[styles.unreadText, { color: colors.onPrimary }]}>
+                  {thread.unread_count}
+                </Text>
+              </View>
+            )}
+          </View>
+        </View>
+      </Pressable>
+    </ReanimatedSwipeable>
+  )
+})
 
 export default function ChatsScreen() {
   const { colors } = useTheme()
+  const { user } = useAuth()
   const wallpaperActive = useAppStore(selectWallpaperActive)
   const insets = useSafeAreaInsets()
+  const queryClient = useQueryClient()
 
   const { data: threads = [], isLoading, refetch: refetchThreads } = useChatThreads()
   const { data: friendships = [], refetch: refetchFriends } = useFriendships()
   const { data: sharedLists = [], refetch: refetchLists } = useSharedLists()
   const { data: listUnreads = {}, refetch: refetchListUnreads } = useSharedListUnreadCounts()
   const openDm = useGetOrCreateDmThread()
+  const setMuted = useSetThreadMuted()
+  const leaveOrDelete = useLeaveOrDeleteClub()
 
   const [showNewDm, setShowNewDm] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
@@ -51,9 +206,47 @@ export default function ChatsScreen() {
     setRefreshing(false)
   }, [refetchThreads, refetchFriends, refetchLists, refetchListUnreads])
 
+  const handleOpenThread = useCallback(
+    (t: ChatThreadSummary) => {
+      prefetchThreadMessages(t.id, queryClient)
+      router.push(`/chats/${t.id}` as any)
+    },
+    [queryClient],
+  )
+
+  const handleToggleMute = useCallback(
+    (t: ChatThreadSummary) => {
+      setMuted.mutate({ threadId: t.id, muted: !t.muted })
+    },
+    [setMuted],
+  )
+
+  const handleLeaveClub = useCallback(
+    (t: ChatThreadSummary) => {
+      const isOwner = !!user?.id && t.created_by === user.id
+      const name = t.title || 'Show Club'
+      Alert.alert(
+        isOwner ? 'Delete Show Club' : 'Leave Show Club',
+        isOwner ? `Delete "${name}" and all its messages for everyone?` : `Leave "${name}"?`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: isOwner ? 'Delete' : 'Leave',
+            style: 'destructive',
+            onPress: () => {
+              leaveOrDelete.mutate({ threadId: t.id, isOwner })
+            },
+          },
+        ],
+      )
+    },
+    [leaveOrDelete, user?.id],
+  )
+
   const handleStartDm = async (friendId: string) => {
     try {
       const threadId = await openDm.mutateAsync(friendId)
+      prefetchThreadMessages(threadId, queryClient)
       setShowNewDm(false)
       router.push(`/chats/${threadId}` as any)
     } catch (err) {
@@ -158,79 +351,16 @@ export default function ChatsScreen() {
             </Pressable>
           </View>
         ) : (
-          threads.map((t) => {
-            const isClub = t.kind === 'club'
-            const displayTitle = isClub
-              ? t.title || 'Show Club'
-              : t.partner?.display_name || (t.partner?.username ? `@${t.partner.username}` : 'Friend')
-            const posterUri = isClub ? getImageUrl(t.poster_path, 'w185') : null
-            const initial = displayTitle[0]?.toUpperCase() ?? 'C'
-
-            return (
-              <Pressable
-                key={t.id}
-                onPress={() => {
-                  hapticLight()
-                  router.push(`/chats/${t.id}` as any)
-                }}
-                style={[
-                  styles.threadCard,
-                  {
-                    backgroundColor: colors.surfaceContainer,
-                    borderColor: t.unread_count > 0 ? colors.primary : 'rgba(255,255,255,0.06)',
-                  },
-                ]}
-              >
-                <View style={[styles.avatar, { backgroundColor: colors.surfaceContainerHighest }]}>
-                  {posterUri ? (
-                    <Image source={{ uri: posterUri }} style={styles.avatarImg} contentFit="cover" />
-                  ) : (
-                    <Text style={[styles.avatarText, { color: colors.primary }]}>{initial}</Text>
-                  )}
-                </View>
-
-                <View style={{ flex: 1, gap: 3 }}>
-                  <View style={styles.topMeta}>
-                    <Text style={[styles.cardTitle, { color: colors.onSurface, flex: 1 }]} numberOfLines={1}>
-                      {displayTitle}
-                    </Text>
-                    {t.muted && (
-                      <Ionicons name="notifications-off-outline" size={14} color={colors.outline} />
-                    )}
-                    {t.last_message_at && (
-                      <Text style={[styles.timeText, { color: colors.outline }]}>
-                        {formatChatTime(t.last_message_at)}
-                      </Text>
-                    )}
-                  </View>
-
-                  <View style={styles.bottomMeta}>
-                    <Text
-                      style={[
-                        styles.previewText,
-                        {
-                          color: t.unread_count > 0 ? colors.onSurface : colors.onSurfaceVariant,
-                          fontWeight: t.unread_count > 0 ? '600' : '400',
-                        },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {isClub ? `🎬 ${t.member_count} members · ` : ''}
-                      {t.last_message_preview || 'Say hello!'}
-                    </Text>
-
-                    {t.unread_count > 0 && (
-                      <View style={[styles.unreadPill, { backgroundColor: colors.primary }]}>
-                        <Text style={[styles.unreadText, { color: colors.onPrimary }]}>
-                          {t.unread_count}
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-                </View>
-              </Pressable>
-            )
-          })
+          threads.map((t) => (
+            <ThreadRow
+              key={t.id}
+              thread={t}
+              isOwner={!!user?.id && t.created_by === user.id}
+              onOpen={handleOpenThread}
+              onToggleMute={handleToggleMute}
+              onLeaveClub={handleLeaveClub}
+            />
+          ))
         )}
       </ScrollView>
 
@@ -308,6 +438,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  swipeActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingLeft: 8,
+  },
+  swipeActionBtn: {
+    width: 68,
+    height: '100%',
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+  },
+  swipeActionText: { fontFamily: 'Inter_600SemiBold', fontSize: 11 },
   threadCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -325,13 +470,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   avatarImg: { width: '100%', height: '100%' },
-  avatarText: { fontFamily: 'Inter', fontSize: 18, fontWeight: '700' },
+  avatarText: { fontFamily: 'Inter_700Bold', fontSize: 18 },
   topMeta: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   bottomMeta: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  cardTitle: { fontFamily: 'Inter', fontSize: 15, fontWeight: '700' },
-  cardSub: { fontFamily: 'Inter', fontSize: 12 },
-  timeText: { fontFamily: 'Inter', fontSize: 11 },
-  previewText: { fontFamily: 'Inter', fontSize: 13, flex: 1 },
+  cardTitle: { fontFamily: 'Inter_700Bold', fontSize: 15 },
+  cardSub: { fontFamily: 'Inter_400Regular', fontSize: 12 },
+  timeText: { fontFamily: 'Inter_400Regular', fontSize: 11 },
+  previewText: { fontFamily: 'Inter_400Regular', fontSize: 13, flex: 1 },
   unreadPill: {
     minWidth: 20,
     height: 20,
@@ -340,7 +485,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  unreadText: { fontFamily: 'Inter', fontSize: 11, fontWeight: '700' },
+  unreadText: { fontFamily: 'Inter_700Bold', fontSize: 11 },
   empty: { alignItems: 'center', paddingTop: 48, paddingHorizontal: 24, gap: 10 },
   emptyTitle: { fontFamily: 'Inter', fontSize: 18, fontWeight: '700' },
   emptySub: { fontFamily: 'Inter', fontSize: 14, textAlign: 'center', lineHeight: 20 },

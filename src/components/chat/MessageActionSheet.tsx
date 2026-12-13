@@ -134,5 +134,5 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     paddingHorizontal: 6,
   },
-  actionLabel: { fontFamily: 'Inter', fontSize: 15, fontWeight: '600' },
+  actionLabel: { fontFamily: 'Inter_600SemiBold', fontSize: 15 },
 })

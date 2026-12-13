@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Pressable,
@@ -55,6 +55,7 @@ export const ChatComposer = memo(function ChatComposer({
 }: ChatComposerProps) {
   const { colors } = useTheme()
   const insets = useSafeAreaInsets()
+  const inputRef = useRef<TextInput>(null)
 
   const [draft, setDraft] = useState('')
   const [isSpoiler, setIsSpoiler] = useState(false)
@@ -71,12 +72,21 @@ export const ChatComposer = memo(function ChatComposer({
       setDraft(editingMessage.body)
       setAttachment(null)
       setIsSpoiler(false)
+      requestAnimationFrame(() => inputRef.current?.focus())
     }
   }, [editingMessage])
 
+  useEffect(() => {
+    if (replyingTo) {
+      requestAnimationFrame(() => inputRef.current?.focus())
+    }
+  }, [replyingTo])
+
+  // For new messages, allow rapid sending without waiting on network round-trips;
+  // only lock submit during an edit save so edited text isn't lost on error.
   const canSubmit = editingMessage
     ? draft.trim().length > 0 && !isPending
-    : (draft.trim().length > 0 || !!attachment) && !isPending
+    : draft.trim().length > 0 || !!attachment
 
   const handleSubmit = async () => {
     if (!canSubmit) return
@@ -85,19 +95,21 @@ export const ChatComposer = memo(function ChatComposer({
       setDraft('')
       return
     }
-    await onSend({
+    const payload = {
       body: draft,
       replyToId: replyingTo?.id ?? null,
       isSpoiler,
       spoilerSeason,
       spoilerEpisode,
       attachment,
-    })
+    }
+    // Clear composer synchronously so optimistic messaging feels instant
     setDraft('')
     setIsSpoiler(false)
     setAttachment(null)
     setSpoilerSeason(null)
     setSpoilerEpisode(null)
+    void onSend(payload)
   }
 
   const posterUri = attachment ? getImageUrl(attachment.media_poster_path, 'w185') : null
@@ -242,6 +254,7 @@ export const ChatComposer = memo(function ChatComposer({
         )}
 
         <TextInput
+          ref={inputRef}
           value={draft}
           onChangeText={(txt) => {
             setDraft(txt)
@@ -272,7 +285,7 @@ export const ChatComposer = memo(function ChatComposer({
             },
           ]}
         >
-          {isPending ? (
+          {editingMessage && isPending ? (
             <ActivityIndicator size="small" color={colors.onPrimary} />
           ) : (
             <Ionicons
@@ -378,7 +391,7 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     gap: 8,
   },
-  typingText: { fontFamily: 'Inter', fontSize: 11, fontWeight: '600', paddingHorizontal: 4 },
+  typingText: { fontFamily: 'Inter_600SemiBold', fontSize: 11, paddingHorizontal: 4 },
   contextBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -388,8 +401,8 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderLeftWidth: 3,
   },
-  contextTitle: { fontFamily: 'Inter', fontSize: 11, fontWeight: '700' },
-  contextSub: { fontFamily: 'Inter', fontSize: 12 },
+  contextTitle: { fontFamily: 'Inter_700Bold', fontSize: 11 },
+  contextSub: { fontFamily: 'Inter_400Regular', fontSize: 12 },
   attachPreview: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -398,8 +411,8 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   attachPoster: { width: 28, height: 42, borderRadius: 4 },
-  attachTitle: { fontFamily: 'Inter', fontSize: 13, fontWeight: '700' },
-  attachKind: { fontFamily: 'Inter', fontSize: 11 },
+  attachTitle: { fontFamily: 'Inter_700Bold', fontSize: 13 },
+  attachKind: { fontFamily: 'Inter_400Regular', fontSize: 11 },
   epLockBadgeRow: { flexDirection: 'row' },
   epLockPill: {
     flexDirection: 'row',
@@ -409,7 +422,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 999,
   },
-  epLockText: { fontFamily: 'Inter', fontSize: 11, fontWeight: '700' },
+  epLockText: { fontFamily: 'Inter_700Bold', fontSize: 11 },
   inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   iconBtn: {
     width: 38,
@@ -425,7 +438,7 @@ const styles = StyleSheet.create({
     borderRadius: 19,
     paddingHorizontal: 14,
     paddingVertical: 9,
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_400Regular',
     fontSize: 14,
   },
   sendBtn: {
@@ -435,8 +448,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sheetTitle: { fontFamily: 'Inter', fontSize: 18, fontWeight: '700', marginBottom: 4 },
-  sheetSub: { fontFamily: 'Inter', fontSize: 13, lineHeight: 18, marginBottom: 14 },
+  sheetTitle: { fontFamily: 'Inter_700Bold', fontSize: 18, marginBottom: 4 },
+  sheetSub: { fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 18, marginBottom: 14 },
   spoilerModeRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -446,14 +459,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     marginBottom: 14,
   },
-  epPickerLabel: { fontFamily: 'Inter', fontSize: 12, fontWeight: '600', marginBottom: 8 },
+  epPickerLabel: { fontFamily: 'Inter_600SemiBold', fontSize: 12, marginBottom: 8 },
   epInputRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   epInput: {
     flex: 1,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_400Regular',
     fontSize: 14,
   },
   epApplyBtn: {

@@ -433,6 +433,8 @@ export interface ChatMessageView {
   reactions: Record<string, string[]>
   edited_at: string | null
   created_at: string
+  clientId?: string
+  clientStatus?: 'sending' | 'failed'
 }
 
 export interface SharedListMessage {
