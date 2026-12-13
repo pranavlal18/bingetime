@@ -18,7 +18,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
 import { hapticLight } from '@/utils/haptics'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
+import { useAppStore } from '@/stores/appStore'
 import * as ImagePicker from 'expo-image-picker'
 import AvatarCropModal from '@/components/AvatarCropModal'
 import { deleteCustomizationFile } from '@/lib/customization'
@@ -266,6 +266,16 @@ function getTimeBreakdown(totalHours: number): TimeBreakdown {
   return { months, days, hours }
 }
 
+// '#rrggbb' -> 'rgba(r, g, b, a)' so fades can land exactly on the theme
+// background color (no seam against the screen/tab-bar background).
+function hexToRgba(hex: string, alpha: number): string {
+  if (!/^#[0-9a-fA-F]{3,8}$/.test(hex)) return hex
+  let h = hex.slice(1)
+  if (h.length === 3) h = h.split('').map((c) => c + c).join('')
+  const n = parseInt(h.slice(0, 6), 16)
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`
+}
+
 const StatMiniCard = memo(function StatMiniCard({
   icon,
   title,
@@ -273,6 +283,7 @@ const StatMiniCard = memo(function StatMiniCard({
   primaryLabel,
   breakdown,
   breakdownLabels,
+  tone = 'gold',
 }: {
   icon: keyof typeof Ionicons.glyphMap
   title: string
@@ -280,32 +291,83 @@ const StatMiniCard = memo(function StatMiniCard({
   primaryLabel?: string
   breakdown?: TimeBreakdown
   breakdownLabels?: { months: string; days: string; hours: string }
+  /** gold = TV/movie time card, purple = count card — matches Friends/Lists glass */
+  tone?: 'gold' | 'purple'
 }) {
-  const { colors } = useTheme()
+  const isGold = tone === 'gold'
+  const iconColor = isGold ? '#EAB364' : '#C084FC'
+  const sheenColor = isGold ? 'rgba(253, 224, 155, 0.55)' : 'rgba(196, 181, 253, 0.55)'
+
+  const renderTimeCol = (value: number, label: string) => (
+    <View style={{ flex: 1, alignItems: 'center' }}>
+      <Text
+        style={{
+          fontFamily: 'Inter_700Bold',
+          fontSize: 24,
+          lineHeight: 28,
+          color: '#F8FAFC',
+          fontVariant: ['tabular-nums'],
+        }}
+      >
+        {value}
+      </Text>
+      <Text
+        style={{
+          fontFamily: 'Inter_500Medium',
+          fontSize: 9.5,
+          letterSpacing: 0.7,
+          color: '#94A3B8',
+          marginTop: 3,
+          textTransform: 'uppercase',
+        }}
+        numberOfLines={1}
+      >
+        {label}
+      </Text>
+    </View>
+  )
+
   return (
-    <View
+    <LinearGradient
+      colors={
+        isGold
+          ? ['rgba(246, 198, 122, 0.12)', 'rgba(255, 255, 255, 0.025)']
+          : ['rgba(168, 85, 247, 0.14)', 'rgba(109, 40, 217, 0.04)']
+      }
+      start={{ x: 0.5, y: 0 }}
+      end={{ x: 0.5, y: 1 }}
       style={{
         flex: 1,
-        backgroundColor: colors.surfaceContainer,
-        borderRadius: 16,
+        borderRadius: 20,
         borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.05)',
-        padding: 16,
-        minHeight: 130,
+        borderColor: isGold ? 'rgba(246, 200, 132, 0.24)' : 'rgba(192, 132, 252, 0.28)',
+        paddingHorizontal: 14,
+        paddingVertical: 15,
+        minHeight: 126,
         justifyContent: 'space-between',
+        overflow: 'hidden',
       }}
     >
-      {/* Header: icon + title */}
+      {/* Top specular sheen */}
+      <LinearGradient
+        colors={['transparent', sheenColor, 'transparent']}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
+        style={{ position: 'absolute', top: 0, left: '16%', right: '16%', height: 1.5 }}
+      />
+
+      {/* Eyebrow: icon + single-word label. flexShrink below guarantees the
+          label can never overflow past the card's right edge. */}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-        <Ionicons name={icon} size={14} color={colors.secondary} />
+        <Ionicons name={icon} size={14} color={iconColor} />
         <Text
           style={{
-            fontFamily: 'Inter',
+            flexShrink: 1,
+            fontFamily: 'Inter_600SemiBold',
             fontSize: 11,
-            fontWeight: '700',
-            letterSpacing: 0.9,
-            textTransform: 'uppercase' as const,
-            color: colors.secondary,
+            letterSpacing: 1,
+            textTransform: 'uppercase',
+            color: '#CBD5E1',
           }}
           numberOfLines={1}
         >
@@ -313,17 +375,16 @@ const StatMiniCard = memo(function StatMiniCard({
         </Text>
       </View>
 
-      {/* Primary value (when no breakdown) */}
+      {/* Primary count (episodes / movies) — unit sits UNDER the number */}
       {primary !== undefined && primaryLabel !== undefined && (
-        <View style={{ marginTop: 8 }}>
+        <View style={{ marginTop: 14, gap: 2 }}>
           <Text
             style={{
-              fontFamily: 'Inter',
-              fontSize: 26,
-              fontWeight: '700',
-              color: colors.onSurface,
+              fontFamily: 'Inter_700Bold',
+              fontSize: 28,
               lineHeight: 32,
-              letterSpacing: -0.01,
+              color: '#F8FAFC',
+              fontVariant: ['tabular-nums'],
             }}
             numberOfLines={1}
             adjustsFontSizeToFit
@@ -332,13 +393,12 @@ const StatMiniCard = memo(function StatMiniCard({
           </Text>
           <Text
             style={{
-              fontFamily: 'Inter',
-              fontSize: 11,
-              fontWeight: '600',
-              letterSpacing: 0.08,
+              fontFamily: 'Inter_500Medium',
+              fontSize: 9.5,
+              letterSpacing: 0.7,
+              color: '#94A3B8',
+              marginTop: 3,
               textTransform: 'uppercase',
-              color: colors.secondary,
-              marginTop: 4,
             }}
           >
             {primaryLabel}
@@ -346,93 +406,25 @@ const StatMiniCard = memo(function StatMiniCard({
         </View>
       )}
 
-      {/* Time breakdown (months/days/hours) */}
+      {/* Time breakdown — equal-width columns with dot separators so
+          MONTHS / DAYS / HOURS stay evenly aligned at any values. */}
       {breakdown && breakdownLabels && (
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginTop: 6 }}>
-          <View style={{ alignItems: 'flex-start' }}>
-            <Text
-              style={{
-                fontFamily: 'Inter',
-                fontSize: 22,
-                fontWeight: '700',
-                color: colors.onSurface,
-                lineHeight: 26,
-                letterSpacing: -0.01,
-              }}
-            >
-              {breakdown.months}
-            </Text>
-            <Text
-              style={{
-                fontFamily: 'Inter',
-                fontSize: 9,
-                fontWeight: '600',
-                textTransform: 'uppercase',
-                color: colors.secondary,
-                marginTop: 4,
-                letterSpacing: 0.08,
-              }}
-            >
-              {breakdownLabels.months}
-            </Text>
-          </View>
-          <View style={{ alignItems: 'flex-start' }}>
-            <Text
-              style={{
-                fontFamily: 'Inter',
-                fontSize: 22,
-                fontWeight: '700',
-                color: colors.onSurface,
-                lineHeight: 26,
-                letterSpacing: -0.01,
-              }}
-            >
-              {breakdown.days}
-            </Text>
-            <Text
-              style={{
-                fontFamily: 'Inter',
-                fontSize: 9,
-                fontWeight: '600',
-                textTransform: 'uppercase',
-                color: colors.secondary,
-                marginTop: 4,
-                letterSpacing: 0.08,
-              }}
-            >
-              {breakdownLabels.days}
-            </Text>
-          </View>
-          <View style={{ alignItems: 'flex-start' }}>
-            <Text
-              style={{
-                fontFamily: 'Inter',
-                fontSize: 22,
-                fontWeight: '700',
-                color: colors.onSurface,
-                lineHeight: 26,
-                letterSpacing: -0.01,
-              }}
-            >
-              {breakdown.hours}
-            </Text>
-            <Text
-              style={{
-                fontFamily: 'Inter',
-                fontSize: 9,
-                fontWeight: '600',
-                textTransform: 'uppercase',
-                color: colors.secondary,
-                marginTop: 4,
-                letterSpacing: 0.08,
-              }}
-            >
-              {breakdownLabels.hours}
-            </Text>
-          </View>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            marginTop: 14,
+          }}
+        >
+          {renderTimeCol(breakdown.months, breakdownLabels.months)}
+          <Text style={{ color: 'rgba(246, 200, 132, 0.45)', fontSize: 12, marginTop: 6 }}>•</Text>
+          {renderTimeCol(breakdown.days, breakdownLabels.days)}
+          <Text style={{ color: 'rgba(246, 200, 132, 0.45)', fontSize: 12, marginTop: 6 }}>•</Text>
+          {renderTimeCol(breakdown.hours, breakdownLabels.hours)}
         </View>
       )}
-    </View>
+    </LinearGradient>
   )
 })
 
@@ -494,9 +486,10 @@ const StatsPreviewCards = memo(function StatsPreviewCards({
             <View style={{ width: STATS_CARD_W, marginLeft: STATS_CARD_GAP }}>
               <StatMiniCard
                 icon="play-circle-outline"
-                title="Episodes watched"
+                title="Episodes"
                 primary={showEpisodes}
-                primaryLabel="episodes"
+                primaryLabel="watched"
+                tone="purple"
               />
             </View>
           </View>
@@ -521,9 +514,10 @@ const StatsPreviewCards = memo(function StatsPreviewCards({
             <View style={{ width: STATS_CARD_W, marginLeft: STATS_CARD_GAP }}>
               <StatMiniCard
                 icon="checkmark-circle-outline"
-                title="Movies watched"
+                title="Movies"
                 primary={movieCount}
-                primaryLabel="movies"
+                primaryLabel="watched"
+                tone="purple"
               />
             </View>
           </View>
@@ -567,7 +561,6 @@ export default function ProfileScreen() {
   const [customFailed, setCustomFailed] = useState(false)
 
   const { colors } = useTheme()
-  const wallpaperActive = useAppStore(selectWallpaperActive)
 
   const { user, loading: authLoading } = useAuth()
 
@@ -671,7 +664,11 @@ export default function ProfileScreen() {
       StyleSheet.create({
         container: {
           flex: 1,
-          backgroundColor: wallpaperActive ? 'transparent' : colors.background,
+          // Solid screen background on purpose: the app-wide wallpaper stays
+          // OFF this screen. The header collage backdrop (below) is the only
+          // photo here, and its gradient dissolves into this exact color —
+          // no full-screen photo muddying the body, no hard seam.
+          backgroundColor: colors.background,
         },
         centered: {
           justifyContent: 'center',
@@ -798,7 +795,7 @@ export default function ProfileScreen() {
           flex: 1,
         },
       }),
-    [colors, wallpaperActive]
+    [colors]
   )
 
   // ── Loading skeleton ──
@@ -868,12 +865,12 @@ export default function ProfileScreen() {
   }
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
+    <View style={styles.container}>
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* ── Blurred poster collage header ── */}
+        {/* ── Blurred poster collage header (backdrop lives ONLY here) ── */}
         <View
           pointerEvents="none"
           style={{
@@ -881,7 +878,7 @@ export default function ProfileScreen() {
             top: 0,
             left: 0,
             right: 0,
-            height: 264,
+            height: 340 + insets.top,
             overflow: 'hidden',
             flexDirection: 'row',
             backgroundColor: colors.surfaceContainerLow,
@@ -896,15 +893,21 @@ export default function ProfileScreen() {
               style={{ flex: 1, height: '100%', opacity: 0.55, transform: [{ scale: 1.25 }] }}
             />
           ))}
+          {/* Dissolves the backdrop into the solid screen background well
+              before the Friends / Lists row — no hard horizontal seam. */}
           <LinearGradient
-            colors={['transparent', 'transparent', colors.background]}
-            locations={[0, 0.45, 1]}
+            colors={[
+              hexToRgba(colors.background, 0.35),
+              hexToRgba(colors.background, 0.78),
+              colors.background,
+            ]}
+            locations={[0, 0.68, 1]}
             style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
           />
         </View>
 
         {/* ── User Header ── */}
-        <View style={styles.userHeader}>
+        <View style={[styles.userHeader, { paddingTop: insets.top + 54 }]}>
           <Pressable
             onPress={() => {
               hapticLight()
@@ -915,7 +918,7 @@ export default function ProfileScreen() {
             accessibilityLabel="Notifications inbox"
             style={{
               position: 'absolute',
-              top: 14,
+              top: insets.top + 14,
               left: 16,
               width: 44,
               height: 44,
@@ -945,7 +948,7 @@ export default function ProfileScreen() {
             )}
           </Pressable>
           <Pressable
-            style={styles.settingsGear}
+            style={[styles.settingsGear, { top: insets.top + 14 }]}
             onPress={() => {
               hapticLight()
               router.push('/profile/settings')
