@@ -1,19 +1,15 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Animated as RNAnimated, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native'
 import { Image } from 'expo-image'
 import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
   Easing,
-  interpolate,
-  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
   withSequence,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated'
 import { useTheme } from '@/contexts/ThemeContext'
@@ -210,9 +206,14 @@ export const MessageBubble = memo(function MessageBubble({
     ([, users]) => Array.isArray(users) && users.length > 0
   )
 
-  // UI-thread swipe-to-reply + double-tap quick reaction + quote-jump highlight
-  const translateX = useSharedValue(0)
-  const hasTriggeredSwipe = useSharedValue(false)
+  // Swipe-to-reply uses RN PanResponder — NOT GestureDetector. An RNGH
+  // GestureDetector (Pan alone, or Simultaneous+Native) wrapped around this
+  // subtree swallowed EVERY descendant touch on-device: spoiler tap,
+  // ⋯ menu tap, message long-press, and reaction pills were all dead.
+  // PanResponder shares the responder system with Pressable, so inner
+  // pressables behave exactly as in the pre-gesture implementation.
+  const swipeX = useRef(new RNAnimated.Value(0)).current
+  const hasTriggeredSwipeRef = useRef(false)
   const highlightOpacity = useSharedValue(0)
 
   useEffect(() => {
@@ -253,65 +254,64 @@ export const MessageBubble = memo(function MessageBubble({
     }
   }, [isEpisodeLocked, isFailed, isSending, fireQuickReaction])
 
-  const swipeGesture = useMemo(() => {
-    const pan = Gesture.Pan()
-      .enabled(Boolean(onSwipeReply) && !isFailed && !isSending)
-      .activeOffsetX(isMine ? [-999, -12] : [12, 999])
-      .failOffsetY([-10, 10])
-      .onUpdate((e) => {
-        const raw = isMine
-          ? Math.max(-72, Math.min(0, e.translationX))
-          : Math.min(72, Math.max(0, e.translationX))
-        const abs = Math.abs(raw)
-        const damped =
-          abs > SWIPE_REPLY_THRESHOLD
-            ? (SWIPE_REPLY_THRESHOLD + (abs - SWIPE_REPLY_THRESHOLD) * 0.35) * (raw < 0 ? -1 : 1)
-            : raw
-        translateX.value = damped
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        // Never claim touches at start — child Pressables (spoiler, ⋯,
+        // media, quote, reactions) get first shot, exactly as before.
+        onStartShouldSetPanResponder: () => false,
+        // Capture only a clear horizontal swipe in the correct direction
+        // (left for own messages, right for others'). Vertical scrolls and
+        // stationary taps are never captured.
+        onMoveShouldSetPanResponderCapture: (_e, gs) => {
+          if (!onSwipeReply || isFailed || isSending) return false
+          const directional = isMine ? gs.dx < -12 : gs.dx > 12
+          const dominant = Math.abs(gs.dx) > Math.abs(gs.dy) * 1.5
+          return directional && dominant
+        },
+        onPanResponderMove: (_e, gs) => {
+          const raw = isMine
+            ? Math.max(-72, Math.min(0, gs.dx))
+            : Math.min(72, Math.max(0, gs.dx))
+          const abs = Math.abs(raw)
+          const damped =
+            abs > SWIPE_REPLY_THRESHOLD
+              ? (SWIPE_REPLY_THRESHOLD + (abs - SWIPE_REPLY_THRESHOLD) * 0.35) * (raw < 0 ? -1 : 1)
+              : raw
+          swipeX.setValue(damped)
+          if (abs >= SWIPE_REPLY_THRESHOLD && !hasTriggeredSwipeRef.current) {
+            hasTriggeredSwipeRef.current = true
+            hapticLight()
+          } else if (abs < SWIPE_REPLY_THRESHOLD && hasTriggeredSwipeRef.current) {
+            hasTriggeredSwipeRef.current = false
+          }
+        },
+        onPanResponderRelease: (_e, gs) => {
+          if (Math.abs(gs.dx) >= SWIPE_REPLY_THRESHOLD || hasTriggeredSwipeRef.current) {
+            fireSwipeReply()
+          }
+          hasTriggeredSwipeRef.current = false
+          RNAnimated.spring(swipeX, { toValue: 0, damping: 20, stiffness: 280, useNativeDriver: false }).start()
+        },
+        onPanResponderTerminate: () => {
+          hasTriggeredSwipeRef.current = false
+          RNAnimated.spring(swipeX, { toValue: 0, damping: 20, stiffness: 280, useNativeDriver: false }).start()
+        },
+      }),
+    [onSwipeReply, isFailed, isSending, isMine, swipeX, fireSwipeReply]
+  )
 
-        if (abs >= SWIPE_REPLY_THRESHOLD && !hasTriggeredSwipe.value) {
-          hasTriggeredSwipe.value = true
-          runOnJS(hapticLight)()
-        } else if (abs < SWIPE_REPLY_THRESHOLD && hasTriggeredSwipe.value) {
-          hasTriggeredSwipe.value = false
-        }
-      })
-      .onEnd((e) => {
-        if (Math.abs(e.translationX) >= SWIPE_REPLY_THRESHOLD || hasTriggeredSwipe.value) {
-          runOnJS(fireSwipeReply)()
-        }
-      })
-      .onFinalize(() => {
-        hasTriggeredSwipe.value = false
-        translateX.value = withSpring(0, { damping: 20, stiffness: 280 })
-      })
-
-    // Simultaneous with Gesture.Native() is essential: a bare Pan
-    // GestureDetector around the bubble cancels descendant Pressable
-    // onPress handlers on touch release (spoiler reveal, ⋯ menu, media
-    // card all dead), while timer-based onLongPress still fires. Native()
-    // mirrors the pressables' own native recognition so both coexist.
-    return Gesture.Simultaneous(pan, Gesture.Native())
-  }, [
-    onSwipeReply,
-    isFailed,
-    isSending,
-    isMine,
-    translateX,
-    hasTriggeredSwipe,
-    fireSwipeReply,
-  ])
-
-  const rowAnimStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: translateX.value }],
-  }))
-
-  const replyCueStyle = useAnimatedStyle(() => {
-    const abs = Math.abs(translateX.value)
-    return {
-      opacity: interpolate(abs, [10, SWIPE_REPLY_THRESHOLD], [0, 1], 'clamp'),
-      transform: [{ scale: interpolate(abs, [10, SWIPE_REPLY_THRESHOLD], [0.65, 1.05], 'clamp') }],
-    }
+  // Reply-cue fade/scale from the same swipe value (symmetric input ranges
+  // give abs() behavior in a single RN interpolation per property).
+  const replyCueOpacity = swipeX.interpolate({
+    inputRange: [-SWIPE_REPLY_THRESHOLD, -10, 10, SWIPE_REPLY_THRESHOLD],
+    outputRange: [1, 0, 0, 1],
+    extrapolate: 'clamp',
+  })
+  const replyCueScale = swipeX.interpolate({
+    inputRange: [-SWIPE_REPLY_THRESHOLD, -10, 10, SWIPE_REPLY_THRESHOLD],
+    outputRange: [1.05, 0.65, 0.65, 1.05],
+    extrapolate: 'clamp',
   })
 
   const highlightOverlayStyle = useAnimatedStyle(() => ({
@@ -331,6 +331,7 @@ export const MessageBubble = memo(function MessageBubble({
 
   return (
     <View
+      {...panResponder.panHandlers}
       style={[
         styles.rowOuter,
         {
@@ -340,28 +341,27 @@ export const MessageBubble = memo(function MessageBubble({
       ]}
     >
       {onSwipeReply && (
-        <Animated.View
+        <RNAnimated.View
           pointerEvents="none"
           style={[
             styles.swipeCue,
             isMine ? styles.swipeCueRight : styles.swipeCueLeft,
             { backgroundColor: colors.surfaceContainerHighest },
-            replyCueStyle,
+            { opacity: replyCueOpacity, transform: [{ scale: replyCueScale }] },
           ]}
         >
           <Ionicons name="return-up-back" size={16} color={colors.primary} />
-        </Animated.View>
+        </RNAnimated.View>
       )}
 
-      <GestureDetector gesture={swipeGesture}>
-        <Animated.View
-          style={[
-            styles.wrap,
-            isMine ? styles.wrapMine : styles.wrapOther,
-            isSending && { opacity: 0.78 },
-            rowAnimStyle,
-          ]}
-        >
+      <RNAnimated.View
+        style={[
+          styles.wrap,
+          isMine ? styles.wrapMine : styles.wrapOther,
+          isSending && { opacity: 0.78 },
+          { transform: [{ translateX: swipeX }] },
+        ]}
+      >
           <Pressable
             onPress={handleBubblePress}
             onLongPress={() => {
@@ -604,8 +604,7 @@ export const MessageBubble = memo(function MessageBubble({
               })}
             </View>
           )}
-        </Animated.View>
-      </GestureDetector>
+      </RNAnimated.View>
     </View>
   )
 })
