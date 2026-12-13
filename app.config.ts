@@ -136,5 +136,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   updates: {
     url: 'https://u.expo.dev/4dc857f1-241b-49eb-93ad-3966ee5eb459',
+    // Automatic OTA: check + download on launch, apply on next cold start.
+    // (Explicit even though it's the default — no manual check/toast in JS.)
+    checkAutomatically: 'ON_LOAD',
   },
 });
