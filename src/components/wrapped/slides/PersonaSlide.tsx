@@ -16,8 +16,8 @@ import type { WrappedStats } from '@/lib/queries/wrapped'
 import { formatDuration, getReliableBiggestDay, type PersonaId, type PersonaResult } from '@/lib/wrapped/logic'
 import { WRAPPED_COLORS, WRAPPED_FONTS } from '@/theme/wrappedTokens'
 import { AmbientGlow } from '../AmbientGlow'
-import { GlassCard } from '../GlassCard'
 import { GradientText } from '../GradientText'
+import { PersonaStatsBento } from '../PersonaStatsBento'
 import { useReducedMotion } from '../motion'
 import { useIsShareCapture } from '../ShareCaptureContext'
 import { Eyebrow, fullWeekdayDate, MONTHS, MONTHS_FULL, StaggerReveal } from '../shared'
@@ -328,40 +328,20 @@ export const PersonaSlide = memo(function PersonaSlide({
       </Animated.View>
 
       <StaggerReveal active={active} delay={240} fromY={16} style={{ width: '100%' }}>
-        <GlassCard style={styles.proofCard} padding={14}>
-          <View style={styles.proofBlock}>
-            <Text style={styles.proofPrimary}>{persona.proof}</Text>
-            {biggest ? (
-              <Text style={styles.proofDate}>{fullWeekdayDate(biggest.date)}</Text>
-            ) : null}
-          </View>
-
-          {signals.longest_streak_days > 0 ? (
-            <>
-              <View style={styles.divider} />
-              <Text style={styles.proofLine}>
-                Longest streak:{' '}
-                <Text style={styles.proofStrong}>{signals.longest_streak_days} days</Text>
-              </Text>
-            </>
-          ) : null}
-
-          {busiest ? (
-            <>
-              <View style={styles.divider} />
-              <Text style={styles.proofLine}>
-                Busiest month:{' '}
-                <Text style={styles.proofStrong}>{MONTHS_FULL[busiest - 1]}</Text>
-              </Text>
-            </>
-          ) : null}
-
-          {!biggest && signals.longest_streak_days === 0 && !busiest ? (
-            <Text style={styles.proofLine}>
-              {formatDuration(stats.totals.total_seconds).label} total watch time
-            </Text>
-          ) : null}
-        </GlassCard>
+        <PersonaStatsBento
+          peakDuration={
+            biggest
+              ? formatDuration(biggest.seconds).label
+              : formatDuration(stats.totals.total_seconds).label
+          }
+          peakDate={biggest ? fullWeekdayDate(biggest.date) : `${stats.totals.active_days} active days`}
+          longestStreak={
+            signals.longest_streak_days > 0
+              ? `${signals.longest_streak_days} ${signals.longest_streak_days === 1 ? 'DAY' : 'DAYS'}`
+              : '—'
+          }
+          busiestMonth={busiest ? MONTHS_FULL[busiest - 1].toUpperCase() : '—'}
+        />
       </StaggerReveal>
 
       <View style={styles.rhythmSection}>

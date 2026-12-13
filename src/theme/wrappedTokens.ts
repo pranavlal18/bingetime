@@ -17,11 +17,11 @@ export const WRAPPED_COLORS = {
   textMuted: '#64748B',
   // Slide 6 genre wave accents
   genres: [
-    { fillTop: '#7C3AED66', fillBottom: '#4C1D9522', stroke: '#C084FC' }, // Drama
-    { fillTop: '#0891B266', fillBottom: '#164E6322', stroke: '#38BDF8' }, // Sci-Fi
-    { fillTop: '#D9770666', fillBottom: '#78350F22', stroke: '#FBBF24' }, // Comedy
-    { fillTop: '#DC262666', fillBottom: '#7F1D1D22', stroke: '#F87171' }, // Crime
-    { fillTop: '#6D28D966', fillBottom: '#3B076422', stroke: '#A78BFA' }, // Animation
+    { fillTop: '#6D28D9', fillBottom: '#2E1065', stroke: '#A855F7', dot: '#C084FC' }, // #1 Purple
+    { fillTop: '#0E7490', fillBottom: '#083344', stroke: '#22D3EE', dot: '#38BDF8' }, // #2 Cyan
+    { fillTop: '#B45309', fillBottom: '#451A03', stroke: '#F59E0B', dot: '#FBBF24' }, // #3 Amber
+    { fillTop: '#B91C1C', fillBottom: '#450A0A', stroke: '#EF4444', dot: '#F87171' }, // #4 Crimson
+    { fillTop: '#5B21B6', fillBottom: '#1E1B4B', stroke: '#8B5CF6', dot: '#A78BFA' }, // #5 Indigo
   ],
 } as const
 
