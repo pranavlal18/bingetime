@@ -613,7 +613,7 @@ export function useWrappedStats(
   const { user } = useAuth()
   const enrich = options?.enrich ?? true
   return useQuery({
-    queryKey: [...wrappedKeys.year(user?.id ?? '', year), enrich ? 'full' : 'lite'] as const,
+    queryKey: [...wrappedKeys.year(user?.id ?? '', year), enrich ? 'full-v2' : 'lite'] as const,
     queryFn: () => fetchWrappedStats(user?.id ?? '', year, enrich),
     enabled: !!user && enabled,
     staleTime: (query) => {
