@@ -286,7 +286,12 @@ export const MessageBubble = memo(function MessageBubble({
         translateX.value = withSpring(0, { damping: 20, stiffness: 280 })
       })
 
-    return pan
+    // Simultaneous with Gesture.Native() is essential: a bare Pan
+    // GestureDetector around the bubble cancels descendant Pressable
+    // onPress handlers on touch release (spoiler reveal, ⋯ menu, media
+    // card all dead), while timer-based onLongPress still fires. Native()
+    // mirrors the pressables' own native recognition so both coexist.
+    return Gesture.Simultaneous(pan, Gesture.Native())
   }, [
     onSwipeReply,
     isFailed,
