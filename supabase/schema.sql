@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS movies (
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_movies_title ON movies (title);
+-- NOTE: no unique index on title — remakes share titles. Identity is
+-- tmdb_id (UNIQUE above). (Title index dropped by migration 00028.)
 
 CREATE TABLE IF NOT EXISTS lists (
   id TEXT PRIMARY KEY,

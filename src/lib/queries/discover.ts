@@ -472,7 +472,33 @@ export async function addMovieToLibrary(item: DiscoverResult, userId: string): P
 
   let movieId: string | undefined = existingMovie?.id
 
+  // 0b. Legacy rows (e.g. TV Time imports) may hold the same title under a
+  // NULL/wrong tmdb_id. Until migration 00028 drops idx_movies_title (a
+  // UNIQUE index on title alone), a blind insert fails with duplicate-key
+  // on title ("Dune: Part Two"). Reuse that row when it plausibly is the
+  // same movie (no tmdb_id, or release year matches) and backfill its
+  // tmdb_id/metadata below. A same-title row with a different tmdb_id AND
+  // different year is a different movie (remake) — never merge those.
+  let titleRowId: string | null = null
   if (!movieId) {
+    const { data: byTitle } = await supabase
+      .from('movies')
+      .select('id, tmdb_id, release_date')
+      .eq('title', item.title)
+      .limit(1)
+      .maybeSingle()
+    const sameMovie =
+      !!byTitle &&
+      (byTitle.tmdb_id == null ||
+        byTitle.tmdb_id === item.tmdbId ||
+        (!!item.year && !!byTitle.release_date && byTitle.release_date.startsWith(item.year)))
+    if (sameMovie) {
+      titleRowId = byTitle.id
+      movieId = byTitle.id
+    }
+  }
+
+  if (!movieId || titleRowId) {
     // 1. Resolve full release_date, runtime, and genres from TMDb
     let releaseDate: string | null = item.releaseDate ?? null
     let movieGenres: string[] | null = null
@@ -492,28 +518,62 @@ export async function addMovieToLibrary(item: DiscoverResult, userId: string): P
       }
     }
 
-    // 2. Upsert movie record
-    const { data: movie, error: movieError } = await supabase
-      .from('movies')
-      .upsert(
-        {
-          tmdb_id: item.tmdbId,
-          title: item.title,
-          poster_path: item.poster_path,
-          release_date: releaseDate,
-          ...(movieGenres ? { genres: movieGenres } : {}),
-          ...(movieRuntimeSecs ? { runtime: movieRuntimeSecs } : {}),
-        },
-        { onConflict: 'tmdb_id' }
-      )
-      .select('id')
-      .single()
-
-    if (movieError) {
-      if (__DEV__) console.error('🔍 [addMovieToLibrary] Movie upsert failed:', movieError)
-      throw new Error(`Failed to add movie: ${movieError.message}`)
+    // 2. Insert new record, or backfill/correct the legacy title row.
+    // Null fields are omitted so an update never overwrites good stored
+    // metadata with NULLs; on insert they simply take DB defaults.
+    const payload: Record<string, unknown> = {
+      tmdb_id: item.tmdbId,
+      title: item.title,
+      ...(item.poster_path ? { poster_path: item.poster_path } : {}),
+      ...(releaseDate ? { release_date: releaseDate } : {}),
+      ...(movieGenres ? { genres: movieGenres } : {}),
+      ...(movieRuntimeSecs ? { runtime: movieRuntimeSecs } : {}),
     }
-    movieId = movie?.id
+
+    if (titleRowId) {
+      const { error: updateError } = await supabase.from('movies').update(payload).eq('id', titleRowId)
+      if (updateError && __DEV__) console.warn('[addMovieToLibrary] title-row backfill failed:', updateError.message)
+      // movieId already points at this row — usable even if backfill failed.
+    } else {
+      const { data: movie, error: movieError } = await supabase
+        .from('movies')
+        .upsert(payload, { onConflict: 'tmdb_id' })
+        .select('id')
+        .single()
+
+      if (movieError) {
+        // Last-resort race/legacy handling: a concurrent add (or the
+        // pre-00028 title index) can still 23505 even after the lookups
+        // above. Resolve to the existing row instead of surfacing the
+        // raw duplicate-key error to the user.
+        let racedId: string | undefined
+        if (movieError.code === '23505') {
+          const { data: byTmdb } = await supabase
+            .from('movies')
+            .select('id')
+            .eq('tmdb_id', item.tmdbId)
+            .limit(1)
+            .maybeSingle()
+          racedId = byTmdb?.id
+          if (!racedId) {
+            const { data: byTitle } = await supabase
+              .from('movies')
+              .select('id')
+              .eq('title', item.title)
+              .limit(1)
+              .maybeSingle()
+            racedId = byTitle?.id
+          }
+        }
+        if (!racedId) {
+          if (__DEV__) console.error('🔍 [addMovieToLibrary] Movie upsert failed:', movieError)
+          throw new Error(`Failed to add movie: ${movieError.message}`)
+        }
+        movieId = racedId
+      } else {
+        movieId = movie?.id
+      }
+    }
   }
 
   if (!movieId) throw new Error('Failed to resolve movie ID')
