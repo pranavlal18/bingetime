@@ -1,9 +1,12 @@
 import { memo, useState } from 'react'
-import { View, Text, Pressable, StyleSheet } from 'react-native'
+import { View, Text, Pressable, ScrollView, ActivityIndicator, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
+import Toast from 'react-native-toast-message'
 import { useTheme } from '@/contexts/ThemeContext'
-import { useTitleFriendsActivity } from '@/lib/queries/friends'
+import { useFriendships, useTitleFriendsActivity } from '@/lib/queries/friends'
+import { useGetOrCreateDmThread } from '@/lib/queries/chats'
+import { OverlaySheet } from '@/components/ui/OverlaySheet'
 import { hapticLight } from '@/utils/haptics'
 import { RecommendModal } from './RecommendModal'
 import { AddToSharedListModal } from './AddToSharedListModal'
@@ -24,9 +27,29 @@ export const TitleFriendsSection = memo(function TitleFriendsSection({
 }: TitleFriendsSectionProps) {
   const { colors } = useTheme()
   const { data: friends } = useTitleFriendsActivity(tmdbId, mediaType)
+  const { data: friendships, isLoading: friendsLoading } = useFriendships()
+  const openDm = useGetOrCreateDmThread()
   const [showRecommend, setShowRecommend] = useState(false)
   const [showAddList, setShowAddList] = useState(false)
   const [showClubModal, setShowClubModal] = useState(false)
+  const [showDiscussModal, setShowDiscussModal] = useState(false)
+
+  const acceptedFriends = (friendships ?? []).filter((f) => f.direction === 'accepted')
+
+  const handleOpenDm = async (friendId: string) => {
+    hapticLight()
+    try {
+      const threadId = await openDm.mutateAsync(friendId)
+      setShowDiscussModal(false)
+      router.push(`/chats/${threadId}` as any)
+    } catch (err) {
+      Toast.show({
+        type: 'error',
+        text1: 'Could not open chat',
+        text2: err instanceof Error ? err.message : 'Try again.',
+      })
+    }
+  }
 
   if (!tmdbId) return null
 
@@ -68,7 +91,7 @@ export const TitleFriendsSection = memo(function TitleFriendsSection({
           <Text style={[styles.actionText, { color: colors.onSurface }]}>Shared List</Text>
         </Pressable>
 
-        {mediaType === 'show' && (
+        {mediaType === 'show' ? (
           <Pressable
             onPress={() => {
               hapticLight()
@@ -84,6 +107,23 @@ export const TitleFriendsSection = memo(function TitleFriendsSection({
           >
             <Ionicons name="chatbubbles-outline" size={16} color={colors.primary} />
             <Text style={[styles.actionText, { color: colors.onSurface }]}>Show Club</Text>
+          </Pressable>
+        ) : (
+          <Pressable
+            onPress={() => {
+              hapticLight()
+              setShowDiscussModal(true)
+            }}
+            style={[
+              styles.actionPill,
+              {
+                backgroundColor: colors.surfaceContainer,
+                borderColor: 'rgba(255,255,255,0.08)',
+              },
+            ]}
+          >
+            <Ionicons name="chatbubble-outline" size={16} color={colors.primary} />
+            <Text style={[styles.actionText, { color: colors.onSurface }]}>Discuss</Text>
           </Pressable>
         )}
       </View>
@@ -160,6 +200,54 @@ export const TitleFriendsSection = memo(function TitleFriendsSection({
           posterPath={posterPath}
         />
       )}
+
+      <OverlaySheet
+        visible={showDiscussModal}
+        onClose={() => setShowDiscussModal(false)}
+        maxHeight="70%"
+      >
+        <Text style={[styles.buddiesTitle, { color: colors.onSurface, fontSize: 18, marginBottom: 4 }]}>
+          Discuss "{title}"
+        </Text>
+        <Text style={{ color: colors.onSurfaceVariant, fontSize: 13, marginBottom: 12 }}>
+          Pick a friend to open a private 1-on-1 chat.
+        </Text>
+        <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
+          {friendsLoading ? (
+            <ActivityIndicator color={colors.primary} style={{ marginVertical: 20 }} />
+          ) : acceptedFriends.length === 0 ? (
+            <Text style={{ color: colors.onSurfaceVariant, paddingVertical: 16 }}>
+              Add friends first from Profile → Friends to start a chat.
+            </Text>
+          ) : (
+            acceptedFriends.map((f) => (
+              <Pressable
+                key={f.id}
+                onPress={() => handleOpenDm(f.friend.id)}
+                disabled={openDm.isPending}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  paddingVertical: 12,
+                  borderBottomWidth: StyleSheet.hairlineWidth,
+                  borderBottomColor: 'rgba(255,255,255,0.06)',
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: colors.onSurface, fontSize: 15, fontWeight: '600' }}>
+                    {f.friend.display_name || f.friend.username}
+                  </Text>
+                  <Text style={{ color: colors.onSurfaceVariant, fontSize: 12 }}>
+                    @{f.friend.username}
+                  </Text>
+                </View>
+                <Ionicons name="chatbubble-outline" size={18} color={colors.primary} />
+              </Pressable>
+            ))
+          )}
+        </ScrollView>
+      </OverlaySheet>
     </View>
   )
 })

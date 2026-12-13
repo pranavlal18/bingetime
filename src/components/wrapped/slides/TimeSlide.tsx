@@ -1,12 +1,13 @@
 import { memo, useEffect, useRef } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
 import type { WrappedStats } from '@/lib/queries/wrapped'
 import { WRAPPED_FONTS } from '@/theme/wrappedTokens'
 import { AmbientGlow } from '../AmbientGlow'
 import CountUp from '../CountUp'
 import { GradientText } from '../GradientText'
 import { RadialDaysDial, SeriesMoviesSplitBar } from '../TimeDialAndBar'
-import { Eyebrow, StaggerReveal } from '../shared'
+import { StaggerReveal } from '../shared'
 
 export const TimeSlide = memo(function TimeSlide({
   stats,
@@ -29,8 +30,8 @@ export const TimeSlide = memo(function TimeSlide({
     totals.total_seconds > 0 ? Math.round((totals.series_seconds / totals.total_seconds) * 100) : 0
   const yearPct = ((totals.total_seconds / (365 * 86400)) * 100).toFixed(1)
 
-  // Keep ~30% of the dial dark/unfilled so the champagne->lavender sweep ends cleanly
-  const dialFillRatio = days > 0 ? Math.min(0.8, 0.65 + (days / 365) * 0.15) : 0.25
+  // Keep ~35–42% of the circle dark/unfilled so the active arc finishes cleanly
+  const dialFillRatio = days > 0 ? Math.min(0.75, 0.56 + (days / 365) * 0.19) : 0.28
 
   useEffect(() => {
     if (!active) return
@@ -46,11 +47,14 @@ export const TimeSlide = memo(function TimeSlide({
 
   return (
     <View style={styles.root}>
-      {/* Faint top-edge glow behind YOUR TIME only — keeps center #0A0A0F crisp */}
-      <AmbientGlow color="#E8A85A" size={260} opacity={0.1} style={{ top: -70 }} />
+      {/* Faint top-edge glow behind YOUR TIME only */}
+      <AmbientGlow color="#E8A85A" size={260} opacity={0.09} style={{ top: -72 }} />
 
       <StaggerReveal active={active} delay={0} fromY={-10} style={styles.topBlock}>
-        <Eyebrow icon="time-outline" text="YOUR TIME" color="#E8A85A" />
+        <View style={styles.eyebrowRow}>
+          <Ionicons name="time-outline" size={16} color="#D8964A" />
+          <Text style={styles.eyebrowText}>YOUR TIME</Text>
+        </View>
         <View style={styles.headlineWrap}>
           <CountUp
             active={active}
@@ -58,9 +62,9 @@ export const TimeSlide = memo(function TimeSlide({
             format={(n) => `${n.toLocaleString('en-US')} ${n === 1 ? 'HOUR' : 'HOURS'}`}
             render={(formatted) => (
               <GradientText
-                colors={['#FDE8C8', '#EEA857', '#C97B36']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0.8 }}
+                colors={['#F9D28A', '#EAA24E', '#C9772E']}
+                start={{ x: 0.5, y: 0 }}
+                end={{ x: 0.5, y: 1 }}
                 style={styles.bigHeadline}
                 numberOfLines={1}
                 adjustsFontSizeToFit
@@ -87,7 +91,7 @@ export const TimeSlide = memo(function TimeSlide({
         <Text style={styles.footerPrimary}>
           {totals.episode_count} episodes · {totals.movie_count} films
         </Text>
-        <Text style={styles.footerSecondary}>
+        <Text style={styles.footerPrimary}>
           {totals.active_days} active days
           {signals.longest_streak_days > 0 ? ` · ${signals.longest_streak_days}-day streak` : ''}
         </Text>
@@ -109,21 +113,32 @@ const styles = StyleSheet.create({
   topBlock: {
     alignItems: 'center',
   },
+  eyebrowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  eyebrowText: {
+    fontFamily: WRAPPED_FONTS.bodySemi,
+    fontSize: 13,
+    letterSpacing: 2,
+    color: '#ECECEF',
+  },
   headlineWrap: {
     marginTop: 6,
   },
   bigHeadline: {
     fontFamily: WRAPPED_FONTS.display,
-    fontSize: 54,
-    lineHeight: 56,
+    fontSize: 56,
+    lineHeight: 58,
     letterSpacing: -0.5,
     textTransform: 'uppercase',
     fontVariant: ['tabular-nums'],
   },
   subtitle: {
     fontFamily: WRAPPED_FONTS.bodyReg,
-    fontSize: 13.5,
-    color: '#8B8FA3',
+    fontSize: 14,
+    color: '#B5B8C4',
     marginTop: 2,
   },
   splitWrap: {
@@ -132,22 +147,17 @@ const styles = StyleSheet.create({
   },
   footer: {
     alignItems: 'center',
-    gap: 4,
+    gap: 3,
   },
   footerPrimary: {
     fontFamily: WRAPPED_FONTS.bodySemi,
-    fontSize: 13,
-    color: '#F8FAFC',
-  },
-  footerSecondary: {
-    fontFamily: WRAPPED_FONTS.bodyReg,
-    fontSize: 12,
-    color: '#8B8FA3',
+    fontSize: 13.5,
+    color: '#F3F4F6',
   },
   footerMuted: {
     fontFamily: WRAPPED_FONTS.bodyReg,
-    fontSize: 12,
-    color: '#64748B',
-    marginTop: 2,
+    fontSize: 12.5,
+    color: '#8B90A0',
+    marginTop: 4,
   },
 })

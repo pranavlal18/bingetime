@@ -10,6 +10,7 @@ import {
   Alert,
 } from 'react-native'
 import { router } from 'expo-router'
+import Animated from 'react-native-reanimated'
 import { Ionicons } from '@expo/vector-icons'
 import { Image } from 'expo-image'
 import { useAuth } from '@/contexts/AuthContext'
@@ -175,7 +176,7 @@ export default function RegisterScreen() {
 }), [colors])
   const { signUp, loading: authLoading } = useAuth()
   const setOnboardingPending = useAppStore((s) => s.setOnboardingPending)
-  const { overlap, onLayout } = useKeyboardOverlap(true)
+  const { animatedPaddingStyle, onLayout } = useKeyboardOverlap(true)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -217,9 +218,9 @@ export default function RegisterScreen() {
   }
 
   return (
-    <View
+    <Animated.View
       onLayout={onLayout}
-      style={[styles.container, { paddingBottom: overlap }]}
+      style={[styles.container, animatedPaddingStyle]}
     >
       <ScrollView
         contentContainerStyle={styles.scrollContent}
@@ -325,7 +326,7 @@ export default function RegisterScreen() {
           </Pressable>
         </View>
       </ScrollView>
-    </View>
+    </Animated.View>
   )
 }
 

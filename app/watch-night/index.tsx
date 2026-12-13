@@ -10,6 +10,7 @@ import {
   StyleSheet,
 } from 'react-native'
 import { Stack, router, useLocalSearchParams } from 'expo-router'
+import Animated from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Image } from 'expo-image'
 import { Ionicons } from '@expo/vector-icons'
@@ -39,7 +40,7 @@ export default function WatchNightScreen() {
   const { colors } = useTheme()
   const { user } = useAuth()
   const insets = useSafeAreaInsets()
-  const { overlap, onLayout } = useKeyboardOverlap(true)
+  const { animatedPaddingStyle, onLayout } = useKeyboardOverlap(true)
   const { code } = useLocalSearchParams<{ code?: string }>()
 
   const { data: myProfile } = useMyProfile()
@@ -201,9 +202,9 @@ export default function WatchNightScreen() {
   }
 
   return (
-    <View
+    <Animated.View
       onLayout={onLayout}
-      style={[styles.container, { backgroundColor: colors.background, paddingBottom: overlap }]}
+      style={[styles.container, { backgroundColor: colors.background }, animatedPaddingStyle]}
     >
       <Stack.Screen options={{ headerShown: false }} />
 
@@ -637,7 +638,7 @@ export default function WatchNightScreen() {
           </>
         )}
       </ScrollView>
-    </View>
+    </Animated.View>
   )
 }
 

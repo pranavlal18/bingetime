@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native'
 import { Stack, router, useLocalSearchParams } from 'expo-router'
+import Animated from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import Toast from 'react-native-toast-message'
@@ -79,7 +80,7 @@ export default function ChatThreadScreen() {
   const addClubMember = useAddShowClubMember()
   const leaveOrDelete = useLeaveOrDeleteClub()
 
-  const { keyboardOpen, overlap, onLayout } = useKeyboardOverlap(true)
+  const { keyboardOpen, animatedPaddingStyle, onLayout } = useKeyboardOverlap(true)
   const { typingLabel, notifyTyping } = useTypingIndicator(
     threadId ? `thread:${threadId}` : null,
     user?.id ?? null,
@@ -224,9 +225,9 @@ export default function ChatThreadScreen() {
   }
 
   return (
-    <View
+    <Animated.View
       onLayout={onLayout}
-      style={[styles.container, { backgroundColor: colors.background, paddingBottom: overlap }]}
+      style={[styles.container, { backgroundColor: colors.background }, animatedPaddingStyle]}
     >
       <Stack.Screen options={{ headerShown: false }} />
 
@@ -471,7 +472,7 @@ export default function ChatThreadScreen() {
           )}
         </ScrollView>
       </OverlaySheet>
-    </View>
+    </Animated.View>
   )
 }
 

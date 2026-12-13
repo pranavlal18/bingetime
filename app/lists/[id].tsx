@@ -10,6 +10,7 @@ import {
   StyleSheet,
 } from 'react-native'
 import { Stack, router, useLocalSearchParams } from 'expo-router'
+import Animated from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Image } from 'expo-image'
 import { Ionicons } from '@expo/vector-icons'
@@ -81,7 +82,7 @@ export default function SharedListDetailScreen() {
   const [replyingTo, setReplyingTo] = useState<ChatMessageView | null>(null)
   const [editingMsg, setEditingMsg] = useState<ChatMessageView | null>(null)
   const [actionTarget, setActionTarget] = useState<ChatMessageView | null>(null)
-  const { keyboardOpen, overlap, onLayout } = useKeyboardOverlap(true)
+  const { keyboardOpen, animatedPaddingStyle, onLayout } = useKeyboardOverlap(true)
   const { typingLabel, notifyTyping } = useTypingIndicator(
     id ? `list:${id}` : null,
     user?.id ?? null,
@@ -234,11 +235,12 @@ export default function SharedListDetailScreen() {
   }
 
   return (
-    <View
+    <Animated.View
       onLayout={onLayout}
       style={[
         styles.container,
-        { backgroundColor: colors.background, paddingBottom: overlap },
+        { backgroundColor: colors.background },
+        animatedPaddingStyle,
       ]}
     >
       <Stack.Screen options={{ headerShown: false }} />
@@ -572,7 +574,7 @@ export default function SharedListDetailScreen() {
           )}
         </ScrollView>
       </OverlaySheet>
-    </View>
+    </Animated.View>
   )
 }
 

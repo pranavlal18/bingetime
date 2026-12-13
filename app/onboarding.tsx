@@ -12,6 +12,7 @@ import {
   TextInput,
 } from 'react-native'
 import { FlashList } from '@shopify/flash-list'
+import Animated from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
@@ -69,7 +70,7 @@ export default function OnboardingScreen() {
   const updateMyProfile = useUpdateMyProfile()
 
   const [step, setStep] = useState<0 | 1 | 2>(0)
-  const { keyboardOpen, overlap, onLayout } = useKeyboardOverlap(step === 0)
+  const { animatedPaddingStyle, onLayout } = useKeyboardOverlap(step === 0, insets.bottom + 12)
   const [usernameDraft, setUsernameDraft] = useState('')
   const [displayNameDraft, setDisplayNameDraft] = useState('')
   const [tvGenreIds, setTvGenreIds] = useState<Set<number>>(new Set())
@@ -322,14 +323,12 @@ export default function OnboardingScreen() {
   }
 
   return (
-    <View
+    <Animated.View
       onLayout={onLayout}
       style={[
         styles.container,
-        {
-          paddingTop: insets.top,
-          paddingBottom: keyboardOpen ? overlap : insets.bottom + 12,
-        },
+        { paddingTop: insets.top },
+        animatedPaddingStyle,
       ]}
     >
       {/* Top bar */}
@@ -704,6 +703,6 @@ export default function OnboardingScreen() {
           </View>
         </View>
       )}
-    </View>
+    </Animated.View>
   )
 }

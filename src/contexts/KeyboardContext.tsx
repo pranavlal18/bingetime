@@ -1,22 +1,36 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Dimensions, Keyboard, Platform } from 'react-native'
-import { KeyboardState, runOnJS, useAnimatedKeyboard, useAnimatedReaction } from 'react-native-reanimated'
+import {
+  KeyboardState,
+  makeMutable,
+  runOnJS,
+  useAnimatedKeyboard,
+  useAnimatedReaction,
+  type SharedValue,
+} from 'react-native-reanimated'
 
 interface KeyboardContextValue {
   /** Native IME height in DP from Reanimated's WindowInsets listener, 0 when closed. */
   reanimatedHeight: number
   /** Whether Reanimated reports the keyboard as opening or open. */
   reanimatedOpen: boolean
+  /** UI-thread shared value tracking the native IME height in DP. */
+  heightSV: SharedValue<number>
 }
+
+const fallbackHeightSV = makeMutable(0)
 
 const KeyboardContext = createContext<KeyboardContextValue>({
   reanimatedHeight: 0,
   reanimatedOpen: false,
+  heightSV: fallbackHeightSV,
 })
 
 function NativeKeyboardObserver({
+  onHeightSVReady,
   onUpdate,
 }: {
+  onHeightSVReady: (sv: SharedValue<number>) => void
   onUpdate: (height: number, open: boolean) => void
 }) {
   const windowHeight = Dimensions.get('window').height
@@ -27,6 +41,12 @@ function NativeKeyboardObserver({
     isStatusBarTranslucentAndroid: isEdgeToEdgeAndroid,
     isNavigationBarTranslucentAndroid: isEdgeToEdgeAndroid,
   })
+  const kbHeight = animatedKeyboard.height
+  const kbState = animatedKeyboard.state
+
+  useEffect(() => {
+    onHeightSVReady(kbHeight)
+  }, [kbHeight, onHeightSVReady])
 
   const lastCommittedHeightRef = useRef(0)
   const lastCommittedOpenRef = useRef(false)
@@ -39,12 +59,10 @@ function NativeKeyboardObserver({
       const nextHeight = isClosingOrClosed ? 0 : rounded
       const nextOpen = !isClosingOrClosed
 
-      // Coalesce mid-animation frames so React only re-renders on open/close,
-      // settled target height, or substantial (> 12dp) changes.
       const heightChangedEnough =
         nextHeight === 0 ||
         state === KeyboardState.OPEN ||
-        Math.abs(nextHeight - lastCommittedHeightRef.current) >= 12
+        Math.abs(nextHeight - lastCommittedHeightRef.current) >= 8
       if (!heightChangedEnough && nextOpen === lastCommittedOpenRef.current) {
         return
       }
@@ -63,12 +81,16 @@ function NativeKeyboardObserver({
   )
 
   useAnimatedReaction(
-    () => ({ h: animatedKeyboard.height.value, s: animatedKeyboard.state.value }),
+    () => {
+      const h = kbHeight.value
+      const s = kbState.value
+      return { h, s }
+    },
     (curr, prev) => {
       if (prev && curr.h === prev.h && curr.s === prev.s) return
       runOnJS(syncFromWorklet)(curr.h, curr.s)
     },
-    [syncFromWorklet]
+    [kbHeight, kbState, syncFromWorklet]
   )
 
   // Defensive reset if RN Keyboard fires hide and Reanimated misses a frame
@@ -93,7 +115,8 @@ function NativeKeyboardObserver({
  * `decorFitsSystemWindows` during navigation transitions.
  */
 export function KeyboardProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<KeyboardContextValue>({
+  const [heightSV, setHeightSV] = useState<SharedValue<number>>(fallbackHeightSV)
+  const [state, setState] = useState({
     reanimatedHeight: 0,
     reanimatedOpen: false,
   })
@@ -107,8 +130,10 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
   }, [])
 
   return (
-    <KeyboardContext.Provider value={state}>
-      {Platform.OS !== 'web' ? <NativeKeyboardObserver onUpdate={handleUpdate} /> : null}
+    <KeyboardContext.Provider value={{ ...state, heightSV }}>
+      {Platform.OS !== 'web' ? (
+        <NativeKeyboardObserver onHeightSVReady={setHeightSV} onUpdate={handleUpdate} />
+      ) : null}
       {children}
     </KeyboardContext.Provider>
   )

@@ -11,6 +11,7 @@ import {
   StyleSheet,
 } from 'react-native'
 import { Stack, router, useLocalSearchParams } from 'expo-router'
+import Animated from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import Toast from 'react-native-toast-message'
@@ -46,7 +47,7 @@ export default function FriendsScreen() {
   const { data: sharedLists, refetch: refetchLists } = useSharedLists()
   const { data: listUnreads = {}, refetch: refetchListUnreads } = useSharedListUnreadCounts()
   const { data: chatThreads = [], refetch: refetchChats } = useChatThreads()
-  const { overlap, onLayout } = useKeyboardOverlap(true)
+  const { animatedPaddingStyle, onLayout } = useKeyboardOverlap(true)
   const [refreshing, setRefreshing] = useState(false)
 
   const onRefresh = useCallback(async () => {
@@ -129,9 +130,9 @@ export default function FriendsScreen() {
   }
 
   return (
-    <View
+    <Animated.View
       onLayout={onLayout}
-      style={[styles.container, { backgroundColor: colors.background, paddingBottom: overlap }]}
+      style={[styles.container, { backgroundColor: colors.background }, animatedPaddingStyle]}
     >
       <Stack.Screen options={{ headerShown: false }} />
 
@@ -565,7 +566,7 @@ export default function FriendsScreen() {
           </View>
         )}
       </ScrollView>
-    </View>
+    </Animated.View>
   )
 }
 

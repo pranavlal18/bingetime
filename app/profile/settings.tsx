@@ -15,6 +15,7 @@ import {
   Alert,
 } from 'react-native'
 import { useRouter, Stack } from 'expo-router'
+import Animated from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { Image } from 'expo-image'
@@ -259,7 +260,7 @@ export default function SettingsPage() {
   const { user, signOut } = useAuth()
   const { data: myProfile } = useMyProfile()
   const updateMyProfile = useUpdateMyProfile()
-  const { overlap, onLayout } = useKeyboardOverlap(true)
+  const { animatedPaddingStyle, onLayout } = useKeyboardOverlap(true)
 
   // Store bindings — view modes share fields with the pages' grid/list icons
   const notificationsEnabled = useAppStore((s) => s.notificationsEnabled)
@@ -560,7 +561,7 @@ export default function SettingsPage() {
   )
 
   return (
-    <View onLayout={onLayout} style={[styles.container, { paddingBottom: overlap }]}>
+    <Animated.View onLayout={onLayout} style={[styles.container, animatedPaddingStyle]}>
       <Stack.Screen options={{ headerShown: false }} />
 
       {/* Header */}
@@ -833,6 +834,6 @@ export default function SettingsPage() {
           <Text style={styles.footerVersion}>v{Constants.expoConfig?.version ?? '1.0.0'}</Text>
         </View>
       </ScrollView>
-    </View>
+    </Animated.View>
   )
 }

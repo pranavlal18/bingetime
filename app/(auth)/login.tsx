@@ -13,6 +13,7 @@ import {
 import { Image } from 'expo-image'
 import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
+import Animated from 'react-native-reanimated'
 import { typography, spacing, borderRadius } from '@/theme'
 import { useTheme } from '@/contexts/ThemeContext'
 import { useKeyboardOverlap } from '@/hooks/useKeyboardOverlap'
@@ -167,7 +168,7 @@ export default function LoginScreen() {
     color: colors.primary,
   },
 }), [colors])
-  const { overlap, onLayout } = useKeyboardOverlap(true)
+  const { animatedPaddingStyle, onLayout } = useKeyboardOverlap(true)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
@@ -195,9 +196,9 @@ export default function LoginScreen() {
   }
 
   return (
-    <View
+    <Animated.View
       onLayout={onLayout}
-      style={[styles.container, { paddingBottom: overlap }]}
+      style={[styles.container, animatedPaddingStyle]}
     >
       <ScrollView
         contentContainerStyle={styles.scrollContent}
@@ -283,7 +284,7 @@ export default function LoginScreen() {
           </Pressable>
         </View>
       </ScrollView>
-    </View>
+    </Animated.View>
   )
 }
 

@@ -1,6 +1,7 @@
-import React, { memo, useEffect } from 'react'
+import React, { memo, useEffect, useMemo } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
-import Svg, { Circle, Line } from 'react-native-svg'
+import Svg, { Circle, Defs, Line, Path, RadialGradient, Stop } from 'react-native-svg'
+import { LinearGradient } from 'expo-linear-gradient'
 import Animated, {
   cancelAnimation,
   useAnimatedStyle,
@@ -8,18 +9,20 @@ import Animated, {
   withDelay,
   withSpring,
 } from 'react-native-reanimated'
+import { GradientText } from './GradientText'
 import { useReducedMotion } from './motion'
 import { StaggerReveal } from './shared'
 
-// Interpolates cleanly: champagne-amber -> warm orange -> dusty rose -> soft lavender
+// Warm champagne-gold -> copper-amber -> coral rose -> dusty orchid at the tip
 const COLOR_STOPS = [
-  [248, 206, 138], // #F8CE8A (12 o'clock start)
-  [234, 146, 78],  // #EA924E (mid amber)
-  [208, 128, 148], // #D08094 (rose transition)
-  [167, 139, 250], // #A78BFA (soft lavender end)
+  [249, 200, 124], // #F9C87C (12 o'clock start)
+  [237, 162, 82],  // #EDA252
+  [224, 129, 74],  // #E0814A
+  [211, 110, 132], // #D36E84
+  [180, 122, 230], // #B47AE6 (lit end tip)
 ]
 
-function getTickColor(t: number): string {
+function getSegmentColor(t: number): string {
   const scaled = Math.min(1, Math.max(0, t)) * (COLOR_STOPS.length - 1)
   const idx = Math.floor(scaled)
   const frac = scaled - idx
@@ -31,9 +34,30 @@ function getTickColor(t: number): string {
   return `rgb(${r},${g},${b})`
 }
 
+function sectorPath(
+  cx: number,
+  cy: number,
+  rIn: number,
+  rOut: number,
+  a1Deg: number,
+  a2Deg: number,
+): string {
+  const r1 = ((a1Deg - 90) * Math.PI) / 180
+  const r2 = ((a2Deg - 90) * Math.PI) / 180
+  const x1o = cx + rOut * Math.cos(r1)
+  const y1o = cy + rOut * Math.sin(r1)
+  const x2o = cx + rOut * Math.cos(r2)
+  const y2o = cy + rOut * Math.sin(r2)
+  const x2i = cx + rIn * Math.cos(r2)
+  const y2i = cy + rIn * Math.sin(r2)
+  const x1i = cx + rIn * Math.cos(r1)
+  const y1i = cy + rIn * Math.sin(r1)
+  return `M ${x1o.toFixed(2)} ${y1o.toFixed(2)} A ${rOut} ${rOut} 0 0 1 ${x2o.toFixed(2)} ${y2o.toFixed(2)} L ${x2i.toFixed(2)} ${y2i.toFixed(2)} A ${rIn} ${rIn} 0 0 0 ${x1i.toFixed(2)} ${y1i.toFixed(2)} Z`
+}
+
 export const RadialDaysDial = memo(function RadialDaysDial({
   days,
-  fillRatio = 0.68,
+  fillRatio = 0.58,
   active = true,
 }: {
   days: number
@@ -65,92 +89,145 @@ export const RadialDaysDial = memo(function RadialDaysDial({
     opacity: 0.55 + 0.45 * reveal.value,
     transform: [
       { scale: 0.9 + 0.1 * reveal.value },
-      { rotate: `${-18 * (1 - reveal.value)}deg` },
+      { rotate: `${-16 * (1 - reveal.value)}deg` },
     ],
   }))
 
-  const clampedRatio = Math.min(0.8, Math.max(0.25, fillRatio))
-  const size = 256
+  const size = 264
   const cx = size / 2
   const cy = size / 2
-  const totalTicks = 48
-  const activeTicks = days > 0 ? Math.round(totalTicks * clampedRatio) : 0
+  const totalSectors = 36
+  const clampedRatio = Math.min(0.75, Math.max(0.28, fillRatio))
+  const activeCount = days > 0 ? Math.round(totalSectors * clampedRatio) : 0
 
-  const outerHairlineR = 116
-  const tickOuterR = 109
-  const tickInnerR = 89
-  const innerHairlineR = 81
+  const outerBezelR = 122
+  const segmentFrameOuterR = 109
+  const wedgeOutR = 105
+  const wedgeInR = 87
+  const innerMaskR = 80
+
+  const { bezelTicks, sectors } = useMemo(() => {
+    const ticks = Array.from({ length: 72 }, (_, i) => {
+      const rad = ((i / 72) * 360 - 90) * (Math.PI / 180)
+      const major = i % 6 === 0
+      const r1 = 113
+      const r2 = major ? 119 : 117.5
+      return {
+        x1: cx + r1 * Math.cos(rad),
+        y1: cy + r1 * Math.sin(rad),
+        x2: cx + r2 * Math.cos(rad),
+        y2: cy + r2 * Math.sin(rad),
+        major,
+      }
+    })
+
+    const step = 360 / totalSectors
+    const gap = 2.1
+    const builtSectors = Array.from({ length: totalSectors }, (_, i) => {
+      const a1 = i * step + gap / 2
+      const a2 = (i + 1) * step - gap / 2
+      const isActive = i < activeCount
+      return {
+        d: sectorPath(cx, cy, wedgeInR, wedgeOutR, a1, a2),
+        isActive,
+        color: isActive ? getSegmentColor(i / Math.max(1, activeCount - 1)) : 'rgba(255,255,255,0.06)',
+      }
+    })
+
+    return { bezelTicks: ticks, sectors: builtSectors }
+  }, [activeCount, cx, cy])
 
   return (
     <View style={styles.dialWrap}>
       <Animated.View style={[{ width: size, height: size }, dialAnimStyle]}>
         <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-          {/* Crisp dark center mask so glow NEVER muddies the number */}
-          <Circle cx={cx} cy={cy} r={innerHairlineR} fill="#0B0B10" />
+          <Defs>
+            {/* Subtle warm aura hugging the active right/bottom arc, outside the dark center mask */}
+            <RadialGradient id="dialArcHalo" cx="62%" cy="48%" r="52%">
+              <Stop offset="55%" stopColor="#EAA24E" stopOpacity={0.2} />
+              <Stop offset="82%" stopColor="#EAA24E" stopOpacity={0.08} />
+              <Stop offset="100%" stopColor="#EAA24E" stopOpacity={0} />
+            </RadialGradient>
+          </Defs>
 
-          {/* Subtle outer & inner precision watch hairlines */}
+          {activeCount > 0 && <Circle cx={cx} cy={cy} r={126} fill="url(#dialArcHalo)" />}
+
+          {/* Outer watch bezel ring + 72 fine perimeter ticks */}
           <Circle
             cx={cx}
             cy={cy}
-            r={outerHairlineR}
+            r={outerBezelR}
             fill="none"
             stroke="rgba(255,255,255,0.12)"
             strokeWidth={1}
           />
+          {bezelTicks.map((t, i) => (
+            <Line
+              key={i}
+              x1={t.x1}
+              y1={t.y1}
+              x2={t.x2}
+              y2={t.y2}
+              stroke="rgba(255,255,255,1)"
+              strokeOpacity={t.major ? 0.26 : 0.14}
+              strokeWidth={1}
+            />
+          ))}
+
+          {/* Outer hairline framing the sector track */}
           <Circle
             cx={cx}
             cy={cy}
-            r={innerHairlineR}
+            r={segmentFrameOuterR}
             fill="none"
-            stroke="rgba(255,255,255,0.08)"
-            strokeWidth={1}
+            stroke="rgba(255,255,255,0.22)"
+            strokeWidth={1.1}
           />
 
-          {/* 48 radial ticks starting at 12 o'clock (-90deg) going clockwise */}
-          {Array.from({ length: totalTicks }).map((_, i) => {
-            const angle = ((i / totalTicks) * 360 - 90) * (Math.PI / 180)
-            const x1 = cx + tickInnerR * Math.cos(angle)
-            const y1 = cy + tickInnerR * Math.sin(angle)
-            const x2 = cx + tickOuterR * Math.cos(angle)
-            const y2 = cy + tickOuterR * Math.sin(angle)
-
-            const isActive = i < activeTicks
-            const stroke = isActive
-              ? getTickColor(i / Math.max(1, activeTicks - 1))
-              : 'rgba(255,255,255,0.11)'
-
-            return (
-              <React.Fragment key={i}>
-                {isActive && (
-                  <Line
-                    x1={x1}
-                    y1={y1}
-                    x2={x2}
-                    y2={y2}
-                    stroke={stroke}
-                    strokeOpacity={0.22}
-                    strokeWidth={8}
-                    strokeLinecap="round"
-                  />
-                )}
-                <Line
-                  x1={x1}
-                  y1={y1}
-                  x2={x2}
-                  y2={y2}
-                  stroke={stroke}
-                  strokeWidth={3.2}
-                  strokeLinecap="butt"
+          {/* 36 precision curved watch-dial sector compartments */}
+          {sectors.map((sec, i) => (
+            <React.Fragment key={i}>
+              {sec.isActive && (
+                <Path
+                  d={sec.d}
+                  fill={sec.color}
+                  stroke={sec.color}
+                  strokeOpacity={0.28}
+                  strokeWidth={4}
                 />
-              </React.Fragment>
-            )
-          })}
+              )}
+              <Path
+                d={sec.d}
+                fill={sec.color}
+                stroke={sec.isActive ? 'none' : 'rgba(255,255,255,0.12)'}
+                strokeWidth={sec.isActive ? 0 : 0.8}
+              />
+            </React.Fragment>
+          ))}
+
+          {/* Crisp dark inner dial mask so glow never muddies the number */}
+          <Circle cx={cx} cy={cy} r={innerMaskR} fill="#0D0D12" />
+          <Circle
+            cx={cx}
+            cy={cy}
+            r={innerMaskR}
+            fill="none"
+            stroke="rgba(255,255,255,0.24)"
+            strokeWidth={1.1}
+          />
         </Svg>
       </Animated.View>
 
-      {/* Center Label */}
+      {/* Center Readout */}
       <StaggerReveal active={active} delay={220} fromY={8} fromScale={0.92} style={styles.dialCenter}>
-        <Text style={styles.dialNumber}>{days}</Text>
+        <GradientText
+          colors={['#F7C97E', '#E79B46', '#D27F36']}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          style={styles.dialNumber}
+        >
+          {String(days)}
+        </GradientText>
         <Text style={styles.dialSub}>days of pure viewing</Text>
         <Text style={styles.dialMuted}>out of 365</Text>
       </StaggerReveal>
@@ -174,20 +251,33 @@ export const SeriesMoviesSplitBar = memo(function SeriesMoviesSplitBar({
     <View style={styles.barSection}>
       <View style={styles.barHeaderRow}>
         <Text style={[styles.barTag, { color: '#C4B5FD' }]}>SERIES</Text>
-        <Text style={[styles.barTag, { color: '#F6BD7A' }]}>MOVIES</Text>
+        <Text style={[styles.barTag, { color: '#EEA563' }]}>MOVIES</Text>
       </View>
 
-      {/* Two distinct pill tracks sized to actual percentages */}
       <View style={styles.barTrack}>
         {safeSeries > 0 && (
-          <View style={[styles.barSegment, { flex: safeSeries, backgroundColor: '#A78BFA' }]} />
+          <View style={[styles.barSegmentWrap, styles.seriesShadow, { flex: safeSeries }]}>
+            <LinearGradient
+              colors={['#7464F2', '#AC6EE7', '#EA949C']}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={styles.barFill}
+            />
+          </View>
         )}
         {safeSeries > 0 && moviePct > 0 && <View style={{ width: 4 }} />}
         {moviePct > 0 && (
-          <View style={[styles.barSegment, { flex: moviePct, backgroundColor: '#E8A054' }]} />
+          <View style={[styles.barSegmentWrap, styles.moviesShadow, { flex: moviePct }]}>
+            <LinearGradient
+              colors={['#E16B52', '#F5BC62']}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={styles.barFill}
+            />
+          </View>
         )}
         {safeSeries === 0 && moviePct === 0 && (
-          <View style={[styles.barSegment, { flex: 1, backgroundColor: 'rgba(255,255,255,0.12)' }]} />
+          <View style={[styles.barSegmentWrap, { flex: 1, backgroundColor: 'rgba(255,255,255,0.12)' }]} />
         )}
       </View>
 
@@ -201,8 +291,8 @@ export const SeriesMoviesSplitBar = memo(function SeriesMoviesSplitBar({
 
 const styles = StyleSheet.create({
   dialWrap: {
-    width: 256,
-    height: 256,
+    width: 264,
+    height: 264,
     alignItems: 'center',
     justifyContent: 'center',
     alignSelf: 'center',
@@ -213,26 +303,25 @@ const styles = StyleSheet.create({
   },
   dialNumber: {
     fontFamily: 'BarlowCondensed_800ExtraBold',
-    fontSize: 56,
-    lineHeight: 58,
-    color: '#F6C884',
+    fontSize: 58,
+    lineHeight: 60,
     fontVariant: ['tabular-nums'],
   },
   dialSub: {
     fontFamily: 'Inter_400Regular',
     fontSize: 12.5,
-    color: '#CBD5E1',
+    color: '#E2E5EC',
     marginTop: 2,
   },
   dialMuted: {
     fontFamily: 'Inter_400Regular',
-    fontSize: 12,
-    color: '#64748B',
+    fontSize: 12.5,
+    color: '#C4C8D4',
     marginTop: 1,
   },
   barSection: {
     width: '100%',
-    maxWidth: 320,
+    maxWidth: 324,
     paddingHorizontal: 4,
   },
   barHeaderRow: {
@@ -242,18 +331,36 @@ const styles = StyleSheet.create({
   },
   barTag: {
     fontFamily: 'Inter_600SemiBold',
-    fontSize: 11,
+    fontSize: 11.5,
     letterSpacing: 1.2,
   },
   barTrack: {
     flexDirection: 'row',
-    height: 9,
+    height: 10,
+    alignItems: 'center',
+  },
+  barSegmentWrap: {
+    height: '100%',
     borderRadius: 99,
     overflow: 'hidden',
   },
-  barSegment: {
-    height: '100%',
+  barFill: {
+    flex: 1,
     borderRadius: 99,
+  },
+  seriesShadow: {
+    shadowColor: '#AC6EE7',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.4,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  moviesShadow: {
+    shadowColor: '#F0A252',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.4,
+    shadowRadius: 8,
+    elevation: 4,
   },
   barFooterRow: {
     flexDirection: 'row',
@@ -262,8 +369,8 @@ const styles = StyleSheet.create({
   },
   barStat: {
     fontFamily: 'Inter_400Regular',
-    fontSize: 12,
-    color: '#94A3B8',
+    fontSize: 12.5,
+    color: '#9CA3AF',
     fontVariant: ['tabular-nums'],
   },
 })

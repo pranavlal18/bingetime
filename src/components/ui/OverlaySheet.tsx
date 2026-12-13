@@ -7,6 +7,7 @@ import {
   View,
   type DimensionValue,
 } from 'react-native'
+import Animated from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Portal } from '@/contexts/PortalContext'
 import { useTheme } from '@/contexts/ThemeContext'
@@ -24,7 +25,7 @@ interface OverlaySheetProps {
 
 /**
  * Root-portaled bottom sheet rendered inside MainActivity (avoiding Android
- * Dialog `<Modal>` window bugs so keyboard overlap lifts cleanly every time).
+ * Dialog `<Modal>` window bugs so keyboard overlap lifts cleanly at 120fps).
  */
 export function OverlaySheet({
   visible,
@@ -37,7 +38,7 @@ export function OverlaySheet({
 }: OverlaySheetProps) {
   const { colors } = useTheme()
   const insets = useSafeAreaInsets()
-  const { keyboardOpen, overlap, onLayout } = useKeyboardOverlap(visible)
+  const { keyboardOpen, animatedPaddingStyle, onLayout } = useKeyboardOverlap(visible)
 
   const handleClose = useCallback(() => {
     Keyboard.dismiss()
@@ -62,27 +63,31 @@ export function OverlaySheet({
           styles.backdrop,
           {
             paddingTop: Math.max(insets.top + 16, 40),
-            paddingBottom: overlap,
           },
         ]}
         onPress={handleClose}
         onLayout={onLayout}
       >
-        <Pressable
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: backgroundColor ?? colors.surfaceContainer,
-              maxHeight: keyboardOpen ? '100%' : maxHeight,
-              padding: noPadding ? 0 : 20,
-              paddingBottom: noPadding ? 0 : keyboardOpen ? 12 : Math.max(insets.bottom, 20),
-            },
-          ]}
-          onPress={(e) => e.stopPropagation()}
+        <Animated.View
+          pointerEvents="box-none"
+          style={[styles.sheetSlot, animatedPaddingStyle]}
         >
-          {showHandle && <View style={styles.handle} />}
-          {children}
-        </Pressable>
+          <Pressable
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: backgroundColor ?? colors.surfaceContainer,
+                maxHeight: keyboardOpen ? '100%' : maxHeight,
+                padding: noPadding ? 0 : 20,
+                paddingBottom: noPadding ? 0 : keyboardOpen ? 12 : Math.max(insets.bottom, 20),
+              },
+            ]}
+            onPress={(e) => e.stopPropagation()}
+          >
+            {showHandle && <View style={styles.handle} />}
+            {children}
+          </Pressable>
+        </Animated.View>
       </Pressable>
     </Portal>
   )
@@ -98,10 +103,15 @@ const styles = StyleSheet.create({
     zIndex: 200,
     elevation: 24,
     backgroundColor: 'rgba(0,0,0,0.6)',
+  },
+  sheetSlot: {
+    flex: 1,
+    width: '100%',
     justifyContent: 'flex-end',
   },
   sheet: {
     width: '100%',
+    flexShrink: 1,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     overflow: 'hidden',

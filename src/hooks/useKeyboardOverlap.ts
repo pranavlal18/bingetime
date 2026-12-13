@@ -1,34 +1,43 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Dimensions, Keyboard, LayoutChangeEvent, Platform } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
 import { useGlobalKeyboard } from '@/contexts/KeyboardContext'
 
 /**
  * Computes exact bottom padding needed to keep bottom sheets and pinned
  * composers above the soft keyboard on both iOS and Android.
  *
- * Combines two independent native signals:
- * 1. Reanimated's `useAnimatedKeyboard` (via `KeyboardProvider`) which listens
- *    directly to `WindowInsetsAnimationCompat` + `OnApplyWindowInsetsListener`
- *    on the Android DecorView (reliable even on Android 15+ edge-to-edge or
- *    when `ReactRootView.keyboardDidShow` misses updates).
- * 2. React Native's `Keyboard` events + `Keyboard.metrics()` with edge-to-edge
- *    `insets.bottom` compensation (`ReactRootView` emits `ime - barInsets`).
- *
- * Subtracts any layout shrinkage (`osShrank`) already performed by the OS so it
- * never double-pads.
+ * Returns both JS-state (`overlap`, `keyboardOpen`, `keyboardHeight`) and a
+ * UI-thread Reanimated `animatedPaddingStyle` (`{ paddingBottom }`) driven directly
+ * by `useAnimatedKeyboard` + React Native `Keyboard` fallback so inputs lift
+ * immediately even before a React commit or when `keyboardDidShow` lags.
  */
-export function useKeyboardOverlap(enabled = true) {
+export function useKeyboardOverlap(enabled = true, minPaddingBottom = 0) {
   const insets = useSafeAreaInsets()
-  const { reanimatedHeight, reanimatedOpen } = useGlobalKeyboard()
+  const { reanimatedHeight, reanimatedOpen, heightSV } = useGlobalKeyboard()
   const [rnKeyboardHeight, setRnKeyboardHeight] = useState(0)
   const [containerHeight, setContainerHeight] = useState(0)
   const restHeightRef = useRef(0)
-  const isOpenRef = useRef(false)
+
+  const enabledSV = useSharedValue(enabled ? 1 : 0)
+  const minPaddingSV = useSharedValue(minPaddingBottom)
+  const rnEffectiveSV = useSharedValue(0)
+  const osShrankSV = useSharedValue(0)
+
+  const isOpenNow = enabled && (reanimatedOpen || rnKeyboardHeight > 0)
+  const isOpenRef = useRef(isOpenNow)
+  isOpenRef.current = isOpenNow
 
   useEffect(() => {
+    minPaddingSV.value = minPaddingBottom
+  }, [minPaddingBottom, minPaddingSV])
+
+  useEffect(() => {
+    enabledSV.value = enabled ? 1 : 0
     if (!enabled) {
-      isOpenRef.current = false
+      rnEffectiveSV.value = 0
+      osShrankSV.value = 0
       setRnKeyboardHeight(0)
       setContainerHeight(0)
       restHeightRef.current = 0
@@ -38,7 +47,6 @@ export function useKeyboardOverlap(enabled = true) {
     const currentMetrics = Keyboard.metrics()
     const initialH = currentMetrics?.height ?? 0
     if (initialH > 0) {
-      isOpenRef.current = true
       setRnKeyboardHeight(initialH)
     }
 
@@ -48,12 +56,10 @@ export function useKeyboardOverlap(enabled = true) {
     const showSub = Keyboard.addListener(showEvent, (e) => {
       const h = e.endCoordinates?.height ?? 0
       if (h > 0) {
-        isOpenRef.current = true
         setRnKeyboardHeight(h)
       }
     })
     const hideSub = Keyboard.addListener(hideEvent, () => {
-      isOpenRef.current = false
       setRnKeyboardHeight(0)
     })
 
@@ -61,16 +67,12 @@ export function useKeyboardOverlap(enabled = true) {
       showSub.remove()
       hideSub.remove()
     }
-  }, [enabled])
-
-  useEffect(() => {
-    isOpenRef.current = enabled && (reanimatedOpen || rnKeyboardHeight > 0)
-  }, [enabled, reanimatedOpen, rnKeyboardHeight])
+  }, [enabled, enabledSV, osShrankSV, rnEffectiveSV])
 
   const onLayout = useCallback((e: LayoutChangeEvent) => {
     const h = e.nativeEvent.layout.height
     setContainerHeight(h)
-    if (!isOpenRef.current && h > restHeightRef.current) {
+    if (!isOpenRef.current && h > 0) {
       restHeightRef.current = h
     }
   }, [])
@@ -94,19 +96,30 @@ export function useKeyboardOverlap(enabled = true) {
       ? rnKeyboardHeight + insets.bottom
       : rnKeyboardHeight
 
-  // Reanimated's Keyboard.kt already accounts for navigationBar translucency
-  // when configured with isEdgeToEdgeAndroid.
+  useEffect(() => {
+    rnEffectiveSV.value = enabled ? rnEffectiveHeight : 0
+    osShrankSV.value = osShrank
+  }, [enabled, rnEffectiveHeight, osShrank, rnEffectiveSV, osShrankSV])
+
   const combinedHeight = Math.max(reanimatedHeight, rnEffectiveHeight)
+  const overlap = enabled
+    ? Math.max(minPaddingBottom, combinedHeight > 0 ? Math.max(0, combinedHeight - osShrank) : 0)
+    : minPaddingBottom
 
-  const overlap =
-    enabled && combinedHeight > 0 ? Math.max(0, combinedHeight - osShrank) : 0
-
-  const keyboardOpen = enabled && (reanimatedOpen || rnKeyboardHeight > 0)
+  const animatedPaddingStyle = useAnimatedStyle(() => {
+    if (enabledSV.value === 0) {
+      return { paddingBottom: minPaddingSV.value }
+    }
+    const raw = Math.max(heightSV.value, rnEffectiveSV.value)
+    const pad = Math.max(minPaddingSV.value, raw - osShrankSV.value)
+    return { paddingBottom: pad }
+  }, [heightSV, enabledSV, rnEffectiveSV, osShrankSV, minPaddingSV])
 
   return {
-    keyboardOpen,
+    keyboardOpen: isOpenNow,
     keyboardHeight: enabled ? combinedHeight : 0,
     overlap,
+    animatedPaddingStyle,
     onLayout,
   }
 }

@@ -11,6 +11,8 @@ import {
   useMarkRecommendationSeen,
   useRecommendationsInbox,
 } from '@/lib/queries/friends'
+import { useGetOrCreateDmThread } from '@/lib/queries/chats'
+import Toast from 'react-native-toast-message'
 import { hapticLight } from '@/utils/haptics'
 
 export default function RecommendationsInboxScreen() {
@@ -19,6 +21,7 @@ export default function RecommendationsInboxScreen() {
   const { data: items, isLoading, refetch } = useRecommendationsInbox()
   const markSeen = useMarkRecommendationSeen()
   const deleteRec = useDeleteRecommendation()
+  const openDm = useGetOrCreateDmThread()
   const [refreshing, setRefreshing] = useState(false)
 
   const onRefresh = useCallback(async () => {
@@ -114,6 +117,38 @@ export default function RecommendationsInboxScreen() {
                     </Text>
                   ) : null}
                 </View>
+                <Pressable
+                  onPress={async (e) => {
+                    e.stopPropagation()
+                    if (!rec.sender?.id) return
+                    hapticLight()
+                    if (isUnread) markSeen.mutate(rec.id)
+                    try {
+                      const threadId = await openDm.mutateAsync(rec.sender.id)
+                      router.push(`/chats/${threadId}` as any)
+                    } catch (err) {
+                      Toast.show({
+                        type: 'error',
+                        text1: 'Could not open chat',
+                        text2: err instanceof Error ? err.message : 'Try again.',
+                      })
+                    }
+                  }}
+                  disabled={openDm.isPending || !rec.sender?.id}
+                  hitSlop={8}
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 999,
+                    backgroundColor: colors.surfaceContainerHighest,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                  }}
+                >
+                  <Ionicons name="chatbubble-outline" size={14} color={colors.primary} />
+                  <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>Chat</Text>
+                </Pressable>
                 <Pressable
                   onPress={(e) => {
                     e.stopPropagation()

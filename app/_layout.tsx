@@ -3,7 +3,7 @@ import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
-import { StyleSheet, ActivityIndicator, View, Linking, Alert, Text, Platform } from 'react-native'
+import { StyleSheet, ActivityIndicator, View, Linking, Alert, Text, Platform, AppState } from 'react-native'
 import {
   useFonts,
   Inter_400Regular,
@@ -32,6 +32,7 @@ import { ErrorBoundary } from '@/components/ErrorBoundary'
 import Toast from 'react-native-toast-message'
 import { queryClient, mmkvPersister } from '@/lib/queryClient'
 import Constants, { ExecutionEnvironment } from 'expo-constants'
+import * as Updates from 'expo-updates'
 
 // Check if we're in Expo Go (which doesn't support push notifications on Android SDK 53+)
 const isExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient
@@ -155,6 +156,49 @@ function InnerLayout() {
     )
     return () => sub.remove()
   }, [router])
+
+  // Check & fetch EAS OTA updates on startup and foreground so users don't
+  // stay on a stale cached bundle after an OTA publish.
+  useEffect(() => {
+    if (__DEV__ || Platform.OS === 'web' || !Updates.isEnabled) return
+    let mounted = true
+    let inFlight = false
+
+    const checkAndFetch = async () => {
+      if (inFlight) return
+      inFlight = true
+      try {
+        const check = await Updates.checkForUpdateAsync()
+        if (check.isAvailable) {
+          const result = await Updates.fetchUpdateAsync()
+          if (result.isNew && mounted) {
+            Toast.show({
+              type: 'info',
+              text1: 'Update ready',
+              text2: 'Tap here to reload and apply the latest BingeTime update.',
+              visibilityTime: 10000,
+              onPress: () => {
+                Updates.reloadAsync().catch(() => {})
+              },
+            })
+          }
+        }
+      } catch {
+        // Ignore offline / transient update check failures
+      } finally {
+        inFlight = false
+      }
+    }
+
+    checkAndFetch()
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') checkAndFetch()
+    })
+    return () => {
+      mounted = false
+      sub.remove()
+    }
+  }, [])
 
   // Notification scheduler component (must be inside QueryClientProvider)
   function NotificationScheduler() {
