@@ -122,9 +122,16 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ['./plugins/withAndroidAbi', { abi: androidAbi }],
   ],
   extra: {
-    supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL,
-    supabaseAnonKey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
-    tmdbApiKey: process.env.EXPO_PUBLIC_TMDB_API_KEY,
+    // NOTE: EXPO_PUBLIC_* values are intentionally NOT bridged into extra.
+    // The fingerprint runtime hashes the evaluated expoConfig, and env values
+    // differ between eas-cli (local "@VAR" refs) and EAS builders (injected
+    // secrets) — bridging them here breaks fingerprint equality at build time
+    // (CONFIGURE_EXPO_UPDATES mismatch). Libs read process.env.EXPO_PUBLIC_*
+    // directly instead (Metro inlines them; see src/lib/supabase.ts, tmdb.ts).
+    // exaApiKey stays bridged: EXA_API_KEY is not EXPO_PUBLIC_*, so Metro
+    // won't inline it. It is unset in every EAS profile today (undefined on
+    // both fingerprint sides); if it is ever added as an EAS secret, remove
+    // it from extra or fingerprint builds will fail the equality check.
     exaApiKey: process.env.EXA_API_KEY,
     router: {},
     eas: {
