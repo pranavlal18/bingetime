@@ -6,7 +6,8 @@ import { WRAPPED_FONTS } from '@/theme/wrappedTokens'
 import { AmbientGlow } from '../AmbientGlow'
 import CountUp from '../CountUp'
 import { GradientText } from '../GradientText'
-import { RadialDaysDial, SeriesMoviesSplitBar } from '../TimeDialAndBar'
+import { AnimatedViewingDial } from '../AnimatedViewingDial'
+import { SeriesMoviesSplitBar } from '../TimeDialAndBar'
 import { StaggerReveal } from '../shared'
 
 export const TimeSlide = memo(function TimeSlide({
@@ -77,7 +78,7 @@ export const TimeSlide = memo(function TimeSlide({
         <Text style={styles.subtitle}>= {days} full days of your life</Text>
       </StaggerReveal>
 
-      <RadialDaysDial days={days} fillRatio={dialFillRatio} active={active} />
+      <AnimatedViewingDial days={days} fillRatio={dialFillRatio} isActive={active} />
 
       <StaggerReveal active={active} delay={280} fromY={12} style={styles.splitWrap}>
         <SeriesMoviesSplitBar
