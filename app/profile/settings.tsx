@@ -1071,10 +1071,11 @@ export default function SettingsPage() {
 
         {/* App footer — moved from profile */}
         <View style={styles.footer}>
-          <Text style={styles.footerText}>BingeTime</Text>
+          <Text style={styles.footerText}>BingeTime · OTA pipeline ✓</Text>
           <Text style={styles.footerVersion}>
             v{Constants.expoConfig?.version ?? '1.3.1'} · {Updates.isEmbeddedLaunch ? 'embedded bundle' : `OTA ${(Updates.updateId ?? '').slice(0, 8)}`} · rt {(Updates.runtimeVersion ?? 'none').slice(0, 12)}
           </Text>
+          <Text style={styles.footerVersion}>Chat sticker artwork made with Google Gemini</Text>
         </View>
       </ScrollView>
 
