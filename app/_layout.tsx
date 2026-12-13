@@ -436,7 +436,13 @@ function EnvGuard({ children }: { children: React.ReactNode }) {
 export default function RootLayout() {
   // Load Inter before rendering any screen — typography tokens reference
   // fontFamily:'Inter' and system-font fallback causes metric shifts/clipping.
-  const [fontsLoaded] = useFonts({
+  //
+  // NEVER gate startup on fonts alone (see 38fee36 "Anton font gate" blank
+  // screen): if a font errors or stalls, proceed anyway after error/timeout
+  // with system-font fallback rather than holding a blank screen forever.
+  // This gate's blank #15121b view is what users saw after tapping the OTA
+  // "Update ready" toast when first-load font settling was slow.
+  const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
     Inter_500Medium,
     Inter_600SemiBold,
@@ -445,11 +451,17 @@ export default function RootLayout() {
     BarlowCondensed_700Bold,
     BarlowCondensed_800ExtraBold,
   })
+  const [fontTimedOut, setFontTimedOut] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setFontTimedOut(true), 2500)
+    return () => clearTimeout(t)
+  }, [])
+  const fontsReady = fontsLoaded || !!fontError || fontTimedOut
 
   return (
     <GestureHandlerRootView style={styles.root}>
       <EnvGuard>
-        {fontsLoaded ? (
+        {fontsReady ? (
           <AuthProvider>
             <ThemeProvider>
               <KeyboardProvider>
@@ -464,8 +476,11 @@ export default function RootLayout() {
             </ThemeProvider>
           </AuthProvider>
         ) : (
-          // Splash-colored blank view — seamless handoff while Inter loads
-          <View style={[styles.root, styles.splashBackground]} />
+          // Splash handoff while fonts load — spinner included so a slow
+          // first load after an OTA reload never reads as a hung blank screen.
+          <View style={[styles.root, styles.splashBackground, styles.loadingContainer]}>
+            <ActivityIndicator size="large" color="#d0bcff" />
+          </View>
         )}
       </EnvGuard>
     </GestureHandlerRootView>
