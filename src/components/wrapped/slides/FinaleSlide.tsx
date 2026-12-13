@@ -21,6 +21,8 @@ import { useIsShareCapture } from '../ShareCaptureContext'
 import { compactHoursLabel, PosterTile, shortDate, StaggerReveal } from '../shared'
 
 const SPROCKET_COUNT = 18
+const GOLD_ACCENT = '#F3C070'
+const PURPLE_ACCENT = '#B892FF'
 
 const CONFETTI = Array.from({ length: 22 }, (_, i) => ({
   leftPct: ((i * 37) % 90) + 5,
@@ -103,7 +105,6 @@ export const FinaleSlide = memo(function FinaleSlide({
   stats,
   persona,
   active = true,
-  onShare,
   onOpenBreakdown,
   onReplay,
 }: {
@@ -114,7 +115,7 @@ export const FinaleSlide = memo(function FinaleSlide({
   onOpenBreakdown: () => void
   onReplay: () => void
 }) {
-  const { width } = useWindowDimensions()
+  const { width, height } = useWindowDimensions()
   const isShare = useIsShareCapture()
   const reduced = useReducedMotion()
   const totalHours = Math.round(stats.totals.total_seconds / 3600)
@@ -128,8 +129,11 @@ export const FinaleSlide = memo(function FinaleSlide({
   ].filter((p): p is string => !!p)
   const filmPosters = Array.from({ length: 5 }, (_, i) => combinedPosters[i] ?? null)
   const effectiveWidth = isShare ? 360 : width
-  const frameW = Math.min(68, Math.max(50, (effectiveWidth - 28) / 5))
-  const frameH = Math.round(frameW * 1.42)
+  const compactScreen = !isShare && height < 760
+  const frameW = isShare
+    ? 64
+    : Math.min(compactScreen ? 72 : 84, Math.max(60, (effectiveWidth - 24) / 4.3))
+  const frameH = Math.round(frameW * 1.4)
 
   const stripDrift = useSharedValue(0)
 
@@ -160,8 +164,8 @@ export const FinaleSlide = memo(function FinaleSlide({
 
   return (
     <View style={styles.root}>
-      <AmbientGlow color={WRAPPED_COLORS.purpleDeep} size={320} opacity={0.22} style={{ top: -20 }} />
-      <AmbientGlow color={WRAPPED_COLORS.amberMid} size={240} opacity={0.12} style={{ top: 120, right: -40 }} />
+      <AmbientGlow color={WRAPPED_COLORS.purpleDeep} size={320} opacity={0.2} style={{ top: -30 }} />
+      <AmbientGlow color={WRAPPED_COLORS.amberMid} size={260} opacity={0.11} style={{ top: 150, alignSelf: 'center' }} />
 
       {!reduced ? (
         <View style={styles.confettiBox} pointerEvents="none">
@@ -185,7 +189,7 @@ export const FinaleSlide = memo(function FinaleSlide({
       </StaggerReveal>
 
       <View style={styles.filmstripClip}>
-        <Animated.View style={[styles.filmstrip, { width: effectiveWidth + 64 }, stripAnimStyle]}>
+        <Animated.View style={[styles.filmstrip, { width: effectiveWidth + 80 }, stripAnimStyle]}>
           <SprocketRow />
           <View style={styles.framesRow}>
             {filmPosters.map((p, i) => (
@@ -194,7 +198,7 @@ export const FinaleSlide = memo(function FinaleSlide({
                 path={p}
                 width={frameW}
                 height={frameH}
-                radius={4}
+                radius={8}
                 borderColor="rgba(255, 255, 255, 0.14)"
               />
             ))}
@@ -204,43 +208,86 @@ export const FinaleSlide = memo(function FinaleSlide({
       </View>
 
       <View style={styles.bento}>
+        <StaggerReveal active={active} delay={130} fromY={12}>
+          <GlassCard
+            radius={18}
+            padding={0}
+            borderColor="rgba(243, 192, 112, 0.25)"
+            sheenColor="rgba(253, 214, 138, 0.34)"
+            tintColors={['rgba(243, 192, 112, 0.09)', 'rgba(20, 17, 28, 0.72)']}
+          >
+            <View style={styles.summaryRow}>
+              <View style={styles.summaryLeft}>
+                <View style={styles.eyebrowRow}>
+                  <Ionicons name="time-outline" size={13} color={GOLD_ACCENT} />
+                  <Text style={styles.cardEyebrow}>TOTAL TIME</Text>
+                </View>
+                <Text style={styles.totalTimeValue} numberOfLines={1} adjustsFontSizeToFit>
+                  {totalHours.toLocaleString('en-US')}h
+                </Text>
+              </View>
+
+              <View style={styles.summaryDivider} />
+
+              <View style={styles.summaryRight}>
+                <View>
+                  <Text style={styles.cardEyebrow}>SERIES</Text>
+                  <View style={styles.inlineStatRow}>
+                    <Text
+                      style={styles.seriesValue}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
+                    >
+                      {formatDuration(stats.totals.series_seconds).label}
+                    </Text>
+                    <Text style={styles.inlineCount} numberOfLines={1}>
+                      {stats.totals.episode_count} eps
+                    </Text>
+                  </View>
+                </View>
+
+                <View>
+                  <Text style={styles.cardEyebrow}>MOVIES</Text>
+                  <View style={styles.inlineStatRow}>
+                    <Text
+                      style={styles.moviesValue}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
+                    >
+                      {formatDuration(stats.totals.movie_seconds).label}
+                    </Text>
+                    <Text style={styles.inlineCount} numberOfLines={1}>
+                      {stats.totals.movie_count} films
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            </View>
+          </GlassCard>
+        </StaggerReveal>
+
         <View style={styles.bentoRow}>
-          <StaggerReveal active={active} delay={120} fromY={12} style={styles.tileThird}>
-            <GlassCard radius={14} padding={10}>
-              <Text style={styles.tileLabel}>Total Time</Text>
-              <Text style={styles.tileValueLg} numberOfLines={1}>
-                {totalHours.toLocaleString('en-US')}h
-              </Text>
-            </GlassCard>
-          </StaggerReveal>
-
-          <StaggerReveal active={active} delay={170} fromY={12} style={styles.tileThird}>
-            <GlassCard radius={14} padding={10}>
-              <Text style={styles.tileLabel}>Series</Text>
-              <Text style={styles.tileValueMd} numberOfLines={1} adjustsFontSizeToFit>
-                {formatDuration(stats.totals.series_seconds).label}
-              </Text>
-              <Text style={styles.tileSub}>{stats.totals.episode_count} eps</Text>
-            </GlassCard>
-          </StaggerReveal>
-
-          <StaggerReveal active={active} delay={220} fromY={12} style={styles.tileThird}>
-            <GlassCard radius={14} padding={10}>
-              <Text style={styles.tileLabel}>Movies</Text>
-              <Text style={styles.tileValueMd} numberOfLines={1} adjustsFontSizeToFit>
-                {formatDuration(stats.totals.movie_seconds).label}
-              </Text>
-              <Text style={styles.tileSub}>{stats.totals.movie_count} films</Text>
-            </GlassCard>
-          </StaggerReveal>
-        </View>
-
-        <View style={styles.bentoRow}>
-          <StaggerReveal active={active} delay={270} fromY={12} style={styles.tileHalf}>
-            <GlassCard radius={14} padding={11}>
-              <Text style={styles.tileLabel}>Top Series</Text>
-              <Text style={styles.tileValueMd} numberOfLines={1}>
-                {topShow ? topShow.name : '-'}
+          <StaggerReveal active={active} delay={210} fromY={12} style={styles.tileHalf}>
+            <GlassCard
+              radius={16}
+              padding={13}
+              borderColor="rgba(243, 192, 112, 0.28)"
+              sheenColor="rgba(243, 192, 112, 0.24)"
+              tintColors={['rgba(217, 155, 67, 0.16)', 'rgba(22, 18, 26, 0.72)']}
+            >
+              <View style={styles.eyebrowRow}>
+                <Ionicons name="trophy-outline" size={12} color={GOLD_ACCENT} />
+                <Text style={styles.cardEyebrow}>TOP SERIES</Text>
+              </View>
+              <Text
+                style={styles.statValueWhite}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+              >
+                {topShow ? topShow.name.toUpperCase() : '-'}
               </Text>
               <Text style={styles.tileSub}>
                 {topShow ? compactHoursLabel(topShow.seconds) : '-'}
@@ -248,11 +295,25 @@ export const FinaleSlide = memo(function FinaleSlide({
             </GlassCard>
           </StaggerReveal>
 
-          <StaggerReveal active={active} delay={320} fromY={12} style={styles.tileHalf}>
-            <GlassCard radius={14} padding={11}>
-              <Text style={styles.tileLabel}>Top Genre</Text>
-              <Text style={styles.tileValueMd} numberOfLines={1}>
-                {topGenre ? topGenre.genre : '-'}
+          <StaggerReveal active={active} delay={260} fromY={12} style={styles.tileHalf}>
+            <GlassCard
+              radius={16}
+              padding={13}
+              borderColor="rgba(184, 146, 255, 0.34)"
+              sheenColor="rgba(196, 161, 255, 0.3)"
+              tintColors={['rgba(139, 92, 246, 0.22)', 'rgba(26, 18, 44, 0.76)']}
+            >
+              <View style={styles.eyebrowRow}>
+                <Ionicons name="sparkles-outline" size={12} color={PURPLE_ACCENT} />
+                <Text style={styles.cardEyebrow}>TOP GENRE</Text>
+              </View>
+              <Text
+                style={styles.statValuePurple}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+              >
+                {topGenre ? topGenre.genre.toUpperCase() : '-'}
               </Text>
               <Text style={styles.tileSub}>{topGenre ? `${Math.round(topGenre.pct)}%` : '-'}</Text>
             </GlassCard>
@@ -260,67 +321,74 @@ export const FinaleSlide = memo(function FinaleSlide({
         </View>
 
         <View style={styles.bentoRow}>
-          <StaggerReveal active={active} delay={370} fromY={12} style={styles.tileHalf}>
-            <GlassCard radius={14} padding={11}>
-              <Text style={styles.tileLabel}>Persona</Text>
-              <Text style={styles.tileValueSm} numberOfLines={1}>
-                {persona.title}
+          <StaggerReveal active={active} delay={310} fromY={12} style={styles.tileHalf}>
+            <GlassCard
+              radius={16}
+              padding={13}
+              borderColor="rgba(168, 162, 196, 0.22)"
+              sheenColor="rgba(255, 255, 255, 0.12)"
+              tintColors={['rgba(99, 102, 241, 0.14)', 'rgba(20, 18, 30, 0.74)']}
+            >
+              <View style={styles.eyebrowRow}>
+                <Ionicons name="ribbon-outline" size={12} color={GOLD_ACCENT} />
+                <Text style={styles.cardEyebrow}>PERSONA</Text>
+              </View>
+              <Text
+                style={styles.statValueGold}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+              >
+                {persona.title.toUpperCase()}
               </Text>
             </GlassCard>
           </StaggerReveal>
 
-          <StaggerReveal active={active} delay={420} fromY={12} style={styles.tileHalf}>
-            <GlassCard radius={14} padding={11}>
-              <Text style={styles.tileLabel}>Busiest Day</Text>
-              <Text style={styles.tileValueSm} numberOfLines={1}>
-                {biggest
-                  ? `${shortDate(biggest.date)} (${(biggest.seconds / 3600).toFixed(1)}h)`
-                  : '-'}
-              </Text>
+          <StaggerReveal active={active} delay={360} fromY={12} style={styles.tileHalf}>
+            <GlassCard
+              radius={16}
+              padding={13}
+              borderColor="rgba(243, 192, 112, 0.28)"
+              sheenColor="rgba(243, 192, 112, 0.24)"
+              tintColors={['rgba(217, 155, 67, 0.16)', 'rgba(22, 18, 26, 0.72)']}
+            >
+              <View style={styles.eyebrowRow}>
+                <Ionicons name="flash-outline" size={12} color={GOLD_ACCENT} />
+                <Text style={styles.cardEyebrow}>BUSIEST DAY</Text>
+              </View>
+              <View style={styles.busiestValueRow}>
+                <Text style={[styles.statValueWhite, styles.noTopMargin]} numberOfLines={1}>
+                  {biggest ? shortDate(biggest.date).toUpperCase() : '-'}
+                </Text>
+                {biggest ? (
+                  <Text style={styles.inlineCount} numberOfLines={1}>
+                    {(biggest.seconds / 3600).toFixed(1)}h
+                  </Text>
+                ) : null}
+              </View>
             </GlassCard>
           </StaggerReveal>
         </View>
       </View>
 
       {!isShare ? (
-        <StaggerReveal active={active} delay={470} fromY={14} style={styles.ctaSection}>
-          <View style={styles.ctaRow}>
-            {onShare ? (
-              <Pressable
-                onPress={onShare}
-                accessibilityRole="button"
-                accessibilityLabel="Share your Wrapped story"
-                style={({ pressed }) => [styles.shareBtn, { opacity: pressed ? 0.88 : 1 }]}
-              >
-                <LinearGradient
-                  colors={[WRAPPED_COLORS.amberStart, WRAPPED_COLORS.amberMid]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={styles.ctaGradient}
-                >
-                  <Ionicons name="share-social-outline" size={16} color="#18131E" />
-                  <Text style={styles.shareBtnText}>Share story</Text>
-                </LinearGradient>
-              </Pressable>
-            ) : null}
-
-            <Pressable
-              onPress={onOpenBreakdown}
-              accessibilityRole="button"
-              accessibilityLabel="See full breakdown"
-              style={({ pressed }) => [styles.ctaPressable, { opacity: pressed ? 0.88 : 1 }]}
+        <StaggerReveal active={active} delay={420} fromY={14} style={styles.ctaSection}>
+          <Pressable
+            onPress={onOpenBreakdown}
+            accessibilityRole="button"
+            accessibilityLabel="See full breakdown"
+            style={({ pressed }) => [styles.ctaPressable, { opacity: pressed ? 0.88 : 1 }]}
+          >
+            <LinearGradient
+              colors={['#9747FF', '#7B3FE4']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.ctaGradient}
             >
-              <LinearGradient
-                colors={[WRAPPED_COLORS.purpleMid, WRAPPED_COLORS.purpleDeep]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={styles.ctaGradient}
-              >
-                <Text style={styles.ctaText}>Full breakdown</Text>
-                <Ionicons name="arrow-forward" size={15} color={WRAPPED_COLORS.textPrimary} />
-              </LinearGradient>
-            </Pressable>
-          </View>
+              <Text style={styles.ctaText}>See full breakdown</Text>
+              <Ionicons name="arrow-forward" size={17} color="#FFFFFF" />
+            </LinearGradient>
+          </Pressable>
 
           <Pressable
             onPress={onReplay}
@@ -373,15 +441,15 @@ const styles = StyleSheet.create({
     width: '100%',
     overflow: 'hidden',
     alignItems: 'center',
-    paddingVertical: 14,
+    paddingVertical: 12,
   },
   filmstrip: {
-    backgroundColor: '#040406',
+    backgroundColor: '#070609',
     borderTopWidth: 1,
     borderBottomWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
-    paddingVertical: 7,
-    gap: 7,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    paddingVertical: 8,
+    gap: 8,
     alignItems: 'center',
   },
   sprocketRow: {
@@ -391,63 +459,136 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   sprocketHole: {
-    width: 11,
-    height: 6,
-    borderRadius: 1.5,
-    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    width: 10,
+    height: 7,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   framesRow: {
     flexDirection: 'row',
     justifyContent: 'center',
-    gap: 6,
+    gap: 7,
   },
   bento: {
     width: '100%',
     paddingHorizontal: 20,
-    gap: 8,
+    gap: 10,
   },
   bentoRow: {
     flexDirection: 'row',
-    gap: 8,
-  },
-  tileThird: {
-    flex: 1,
+    gap: 10,
   },
   tileHalf: {
     flex: 1,
   },
-  tileLabel: {
-    fontFamily: WRAPPED_FONTS.bodyReg,
-    fontSize: 10,
-    color: WRAPPED_COLORS.textSecondary,
+  summaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 18,
+    paddingVertical: 14,
   },
-  tileValueLg: {
+  summaryLeft: {
+    flex: 0.95,
+    paddingRight: 12,
+    justifyContent: 'center',
+  },
+  summaryDivider: {
+    width: 1,
+    alignSelf: 'stretch',
+    marginVertical: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  summaryRight: {
+    flex: 1.15,
+    paddingLeft: 16,
+    gap: 10,
+    justifyContent: 'center',
+  },
+  eyebrowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  cardEyebrow: {
+    fontFamily: WRAPPED_FONTS.bodySemi,
+    fontSize: 10,
+    letterSpacing: 0.8,
+    color: 'rgba(248, 250, 252, 0.65)',
+  },
+  totalTimeValue: {
     fontFamily: WRAPPED_FONTS.display,
-    fontSize: 24,
-    lineHeight: 26,
-    color: WRAPPED_COLORS.textPrimary,
-    marginTop: 4,
+    fontSize: 48,
+    lineHeight: 50,
+    color: GOLD_ACCENT,
+    marginTop: 6,
     fontVariant: ['tabular-nums'],
   },
-  tileValueMd: {
-    fontFamily: WRAPPED_FONTS.display,
+  inlineStatRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 6,
+    marginTop: 3,
+  },
+  busiestValueRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 6,
+    marginTop: 6,
+  },
+  noTopMargin: {
+    marginTop: 0,
+  },
+  seriesValue: {
+    fontFamily: WRAPPED_FONTS.displayBold,
+    fontSize: 21,
+    lineHeight: 23,
+    color: PURPLE_ACCENT,
+    fontVariant: ['tabular-nums'],
+  },
+  moviesValue: {
+    fontFamily: WRAPPED_FONTS.displayBold,
+    fontSize: 21,
+    lineHeight: 23,
+    color: GOLD_ACCENT,
+    fontVariant: ['tabular-nums'],
+  },
+  inlineCount: {
+    fontFamily: WRAPPED_FONTS.bodyReg,
+    fontSize: 12,
+    color: 'rgba(248, 250, 252, 0.72)',
+    fontVariant: ['tabular-nums'],
+  },
+  statValueWhite: {
+    fontFamily: WRAPPED_FONTS.displayBold,
     fontSize: 20,
     lineHeight: 22,
     color: WRAPPED_COLORS.textPrimary,
-    marginTop: 3,
+    marginTop: 6,
     fontVariant: ['tabular-nums'],
   },
-  tileValueSm: {
-    fontFamily: WRAPPED_FONTS.bodySemi,
-    fontSize: 13,
-    color: WRAPPED_COLORS.textPrimary,
-    marginTop: 4,
+  statValuePurple: {
+    fontFamily: WRAPPED_FONTS.displayBold,
+    fontSize: 20,
+    lineHeight: 22,
+    color: PURPLE_ACCENT,
+    marginTop: 6,
+    fontVariant: ['tabular-nums'],
+  },
+  statValueGold: {
+    fontFamily: WRAPPED_FONTS.displayBold,
+    fontSize: 20,
+    lineHeight: 22,
+    color: GOLD_ACCENT,
+    marginTop: 6,
+    fontVariant: ['tabular-nums'],
   },
   tileSub: {
     fontFamily: WRAPPED_FONTS.bodyReg,
-    fontSize: 11,
-    color: WRAPPED_COLORS.textSecondary,
-    marginTop: 1,
+    fontSize: 12,
+    color: 'rgba(248, 250, 252, 0.72)',
+    marginTop: 2,
     fontVariant: ['tabular-nums'],
   },
   ctaSection: {
@@ -456,39 +597,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 6,
   },
-  ctaRow: {
-    width: '100%',
-    flexDirection: 'row',
-    gap: 10,
-  },
-  shareBtn: {
-    flex: 1,
-    borderRadius: WRAPPED_RADII.pill,
-    overflow: 'hidden',
-  },
-  shareBtnText: {
-    fontFamily: WRAPPED_FONTS.bodySemi,
-    fontSize: 14,
-    color: '#18131E',
-  },
   ctaPressable: {
-    flex: 1,
+    width: '100%',
     borderRadius: WRAPPED_RADII.pill,
     overflow: 'hidden',
+    shadowColor: '#8B5CF6',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.35,
+    shadowRadius: 14,
+    elevation: 6,
   },
   ctaGradient: {
-    height: 46,
+    height: 52,
     borderRadius: WRAPPED_RADII.pill,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
+    gap: 8,
+    paddingHorizontal: 20,
   },
   ctaText: {
     fontFamily: WRAPPED_FONTS.bodySemi,
-    fontSize: 14,
-    color: WRAPPED_COLORS.textPrimary,
+    fontSize: 16,
+    color: '#FFFFFF',
   },
   replayBtn: {
     marginTop: 6,
@@ -498,8 +629,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   replayText: {
-    fontFamily: WRAPPED_FONTS.bodyReg,
-    fontSize: 13,
-    color: WRAPPED_COLORS.textSecondary,
+    fontFamily: WRAPPED_FONTS.bodySemi,
+    fontSize: 14,
+    color: PURPLE_ACCENT,
   },
 })

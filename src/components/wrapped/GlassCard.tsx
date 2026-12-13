@@ -9,6 +9,7 @@ interface GlassCardProps {
   radius?: number
   borderColor?: string
   tintColors?: readonly [string, string]
+  sheenColor?: string
   padding?: number
 }
 
@@ -18,6 +19,7 @@ export function GlassCard({
   radius = WRAPPED_RADII.card,
   borderColor = WRAPPED_COLORS.cardBorder,
   tintColors,
+  sheenColor = 'rgba(255, 255, 255, 0.08)',
   padding = 16,
 }: GlassCardProps) {
   return (
@@ -42,7 +44,14 @@ export function GlassCard({
         />
       ) : null}
       <View
-        style={[styles.innerSheen, { borderTopLeftRadius: radius, borderTopRightRadius: radius }]}
+        style={[
+          styles.innerSheen,
+          {
+            borderTopLeftRadius: radius,
+            borderTopRightRadius: radius,
+            backgroundColor: sheenColor,
+          },
+        ]}
         pointerEvents="none"
       />
       <View style={{ padding }}>{children}</View>
