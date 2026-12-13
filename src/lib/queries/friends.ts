@@ -37,15 +37,48 @@ export function ensureMyProfileOnce(userId: string, email?: string | null): Prom
   return promise
 }
 
-export async function fetchOrEnsureMyProfile(userId: string, email?: string | null): Promise<UserProfile> {
-  const { data, error } = await supabase
+const PROFILE_SELECT_WITH_AVATARS =
+  'id, username, display_name, share_activity, created_at, avatar_url, avatar_url_thumb, auto_avatar_url, auto_avatar_source'
+const PROFILE_SELECT_LEGACY = 'id, username, display_name, share_activity, created_at'
+
+function withAvatarDefaults(row: Record<string, unknown>): UserProfile {
+  return {
+    ...(row as unknown as UserProfile),
+    avatar_url: (row.avatar_url as string | null) ?? null,
+    avatar_url_thumb: (row.avatar_url_thumb as string | null) ?? null,
+    auto_avatar_url: (row.auto_avatar_url as string | null) ?? null,
+    auto_avatar_source: (row.auto_avatar_source as string | null) ?? null,
+  }
+}
+
+/**
+ * Selects a profile by id, tolerating databases where migration 00029
+ * (avatar columns) hasn't been applied yet: on 42703 (undefined column)
+ * it retries with the legacy column list and defaults avatar fields null.
+ * This keeps login/profile/DM-send working during the migration window.
+ */
+async function selectUserProfileById(userId: string): Promise<UserProfile | null> {
+  const first = await supabase
     .from('user_profiles')
-    .select('id, username, display_name, share_activity, created_at, avatar_url, avatar_url_thumb, auto_avatar_url, auto_avatar_source')
+    .select(PROFILE_SELECT_WITH_AVATARS)
     .eq('id', userId)
     .maybeSingle()
+  if (first.error?.code === '42703') {
+    const retry = await supabase
+      .from('user_profiles')
+      .select(PROFILE_SELECT_LEGACY)
+      .eq('id', userId)
+      .maybeSingle()
+    if (retry.error) throw new Error(retry.error.message)
+    return retry.data ? withAvatarDefaults(retry.data as Record<string, unknown>) : null
+  }
+  if (first.error) throw new Error(first.error.message)
+  return first.data ? withAvatarDefaults(first.data as Record<string, unknown>) : null
+}
 
-  if (error) throw new Error(error.message)
-  if (data) return data as UserProfile
+export async function fetchOrEnsureMyProfile(userId: string, email?: string | null): Promise<UserProfile> {
+  const data = await selectUserProfileById(userId)
+  if (data) return data
 
   const rawPrefix = (email?.split('@')[0] ?? 'user').toLowerCase().replace(/[^a-z0-9_]/g, '_')
   const prefix = rawPrefix.length >= 3 ? rawPrefix.slice(0, 16) : 'user'
@@ -59,11 +92,11 @@ export async function fetchOrEnsureMyProfile(userId: string, email?: string | nu
       username: fallbackUsername,
       display_name: fallbackName,
     })
-    .select('id, username, display_name, share_activity, created_at, avatar_url, avatar_url_thumb, auto_avatar_url, auto_avatar_source')
+    .select(PROFILE_SELECT_LEGACY)
     .single()
 
   if (insertErr) throw new Error(insertErr.message)
-  return created as UserProfile
+  return withAvatarDefaults(created as Record<string, unknown>)
 }
 
 export function useMyProfile() {
@@ -102,12 +135,18 @@ export function useUpdateMyProfile() {
         cleaned.share_activity = patch.share_activity
       }
 
-      const { data, error } = await supabase
-        .from('user_profiles')
-        .update(cleaned)
-        .eq('id', user.id)
-        .select('id, username, display_name, share_activity, created_at, avatar_url, avatar_url_thumb, auto_avatar_url, auto_avatar_source')
-        .single()
+      const attempt = (cols: string) =>
+        supabase.from('user_profiles').update(cleaned).eq('id', user.id).select(cols).single()
+
+      let { data, error } = await attempt(PROFILE_SELECT_WITH_AVATARS)
+      if (error?.code === '42703') {
+        // Pre-migration database: the whole request failed atomically, so
+        // retry the same update with the legacy column list.
+        const retry = await attempt(PROFILE_SELECT_LEGACY)
+        data = retry.data
+        error = retry.error
+        if (!error && data) return withAvatarDefaults(data as unknown as Record<string, unknown>)
+      }
 
       if (error) {
         if (error.code === '23505') {
@@ -115,7 +154,7 @@ export function useUpdateMyProfile() {
         }
         throw new Error(error.message)
       }
-      return data as UserProfile
+      return data ? withAvatarDefaults(data as unknown as Record<string, unknown>) : (data as unknown as UserProfile)
     },
     onSuccess: (updated) => {
       if (user?.id) {
