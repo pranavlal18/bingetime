@@ -10,7 +10,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'BingeTime',
   slug: 'bingetime',
-  version: '1.3.3',
+  version: '1.3.4',
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'light',
@@ -28,6 +28,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       monochromeImage: './assets/android-icon-monochrome.png',
     },
     package: 'com.bingetime.app',
+    // appVersionSource is 'local': versionCode must be bumped manually on
+    // every production release, otherwise Android sees every APK as the
+    // same versionCode (1) and may refuse it as not-an-update.
+    versionCode: 2,
   },
   web: {
     favicon: './assets/favicon.png',
