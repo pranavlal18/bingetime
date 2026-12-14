@@ -12,7 +12,15 @@ import { OverlaySheet } from '@/components/ui/OverlaySheet'
 import { FriendEpisodeNotes } from '@/components/episodes/FriendEpisodeNotes'
 import type { EpisodeWithStatus } from '@/lib/queries/episodes'
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window')
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window')
+// The sheet is content-sized with only a maxHeight, so a percentage maxHeight
+// inside it resolves to nothing on Android and the ScrollView measures at its
+// full content height — it can never scroll and the action bar gets clipped.
+// Every other OverlaySheet user caps its scroll region in pixels; do the same,
+// derived from the same number handed to the sheet.
+const SHEET_MAX_HEIGHT = Math.round(SCREEN_HEIGHT * 0.85)
+const ACTION_BAR_HEIGHT = 92 // stackMd*2 padding + hairline border + ~52px button
+const SCROLL_MAX_HEIGHT = SHEET_MAX_HEIGHT - ACTION_BAR_HEIGHT - 24 // 24 = drag indicator block
 const MODAL_TOP_OFFSET = 80
 
 interface EpisodeDetailModalProps {
@@ -42,7 +50,6 @@ export default function EpisodeDetailModal({
   const sheetScrollRef = useRef<ScrollView>(null)
   const styles = useMemo(() => StyleSheet.create({
   sheetInner: {
-    maxHeight: '100%',
     flexShrink: 1,
   },
   indicator: {
@@ -55,7 +62,7 @@ export default function EpisodeDetailModal({
     marginBottom: 4,
   },
   sheetScroll: {
-    flexShrink: 1,
+    maxHeight: SCROLL_MAX_HEIGHT,
   },
   sheetContent: {
     paddingBottom: 16,
@@ -201,7 +208,7 @@ export default function EpisodeDetailModal({
     <OverlaySheet
       visible={visible}
       onClose={handleClose}
-      maxHeight="85%"
+      maxHeight={SHEET_MAX_HEIGHT}
       backgroundColor={colors.surface}
       showHandle={false}
       noPadding
