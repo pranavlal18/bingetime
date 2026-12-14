@@ -1,6 +1,6 @@
 # Shows bug fixes Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Make "remove from library" actually remove a show from the Shows tab, and make the episode detail sheet scrollable.
 
@@ -37,7 +37,7 @@
 - Consumes: `user_shows` columns `episodes_seen, is_favorited, is_following, is_watchlist, last_watched_episode_data, created_at`, joined to `shows`.
 - Produces: unchanged `fetchShows(userId: string): Promise<ShowWithUserData[]>` and `useShows()` signatures. Nothing downstream changes.
 
-- [ ] **Step 1: Add the filter**
+- [x] **Step 1: Add the filter**
 
 In `fetchShows`, the query builder currently ends `.eq('user_id', userId)`. Append:
 
@@ -48,7 +48,7 @@ In `fetchShows`, the query builder currently ends `.eq('user_id', userId)`. Appe
 
 (postgrest-js: this filters the base `user_shows` table, not the joined `shows`.)
 
-- [ ] **Step 2: Replace the two stale comments**
+- [x] **Step 2: Replace the two stale comments**
 
 At the query head, replace the 3-line comment
 
@@ -61,7 +61,7 @@ with a line stating that removing a show writes `is_watchlist = false`, so the r
 
 At the `// NO FILTER - show ALL shows in user's library` block (currently above `// ── Batch sync episodes_seen ──`), delete the 3-line "NO FILTER" comment entirely; nothing replaces it.
 
-- [ ] **Step 3: Verify**
+- [x] **Step 3: Verify**
 
 Run: `npm run typecheck`
 Expected: no errors.
@@ -69,7 +69,7 @@ Expected: no errors.
 Run: `rg -n "is_watchlist" src/lib/queries/shows.ts`
 Expected: the new `.eq('is_watchlist', true)` appears inside `fetchShows`; no `NO FILTER` comment remains.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add src/lib/queries/shows.ts
@@ -87,7 +87,7 @@ git commit -m "fix(shows): honour is_watchlist in the library read so removals s
 - Consumes: `upcomingKeys` (already imported at `discover.ts:8`), `useAuth()`'s `user`.
 - Produces: no signature change.
 
-- [ ] **Step 1: Add the invalidation**
+- [x] **Step 1: Add the invalidation**
 
 Inside `onSuccess: (_data, item) => { … }`, after the existing `['shows']`/`['movies']`/`['profile']`/`['stats']` invalidations, add the same block `useAddToLibrary` already has:
 
@@ -97,7 +97,7 @@ Inside `onSuccess: (_data, item) => { … }`, after the existing `['shows']`/`['
       }
 ```
 
-- [ ] **Step 2: Verify**
+- [x] **Step 2: Verify**
 
 Run: `npm run typecheck`
 Expected: no errors.
@@ -105,7 +105,7 @@ Expected: no errors.
 Run: `rg -n "upcomingKeys.list" src/lib/queries/discover.ts`
 Expected: two call sites — one in `useAddToLibrary`, one in `useRemoveFromLibrary`.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add src/lib/queries/discover.ts
@@ -123,7 +123,7 @@ git commit -m "fix(shows): refresh Upcoming after removing a show from the libra
 - Consumes: `Dimensions` (already imported), `OverlaySheet`'s `maxHeight?: DimensionValue`.
 - Produces: unchanged `EpisodeDetailModal` props.
 
-- [ ] **Step 1: Add module constants**
+- [x] **Step 1: Add module constants**
 
 Below `const { width: SCREEN_WIDTH } = Dimensions.get('window')`, add:
 
@@ -134,17 +134,17 @@ const ACTION_BAR_HEIGHT = 92 // stackMd*2 + hairline border + ~52px button
 const SCROLL_MAX_HEIGHT = SHEET_MAX_HEIGHT - ACTION_BAR_HEIGHT - 24 // 24 = drag indicator block
 ```
 
-- [ ] **Step 2: Bound the styles**
+- [x] **Step 2: Bound the styles**
 
 In the `styles` memo:
 - `sheetInner`: remove `maxHeight: '100%'`, keep `flexShrink: 1`.
 - `sheetScroll`: replace `flexShrink: 1` with `maxHeight: SCROLL_MAX_HEIGHT`.
 
-- [ ] **Step 3: Point the sheet at the same number**
+- [x] **Step 3: Point the sheet at the same number**
 
 Change `<OverlaySheet … maxHeight="85%"` to `maxHeight={SHEET_MAX_HEIGHT}`. Leave `noPadding`, `showHandle={false}` and `backgroundColor` untouched.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `npm run typecheck`
 Expected: no errors.
@@ -154,7 +154,7 @@ Expected: no `'100%'` remains; `SHEET_MAX_HEIGHT` and `SCROLL_MAX_HEIGHT` are bo
 
 Device check (manual): open a show → Episodes → tap an episode with a long synopsis and at least one friend reaction. The sheet scrolls top to bottom, `Mark Watched` stays pinned and tappable, and closing via backdrop tap / Android back still works.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/components/episodes/EpisodeDetailModal.tsx
