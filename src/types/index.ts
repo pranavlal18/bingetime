@@ -38,6 +38,8 @@ export interface UserShow {
   is_following: boolean
   is_favorited: boolean
   is_watchlist: boolean
+  /** Set when the user stopped watching; is_watchlist is false while this is set */
+  stopped_at?: string | null
   episodes_seen: number
   last_watched_episode_data: {
     episode_id?: string
@@ -55,6 +57,7 @@ export interface ShowWithUserData extends Show {
   is_following: boolean
   is_favorited: boolean
   is_watchlist: boolean
+  stopped_at?: string | null
   last_watched_episode_data: UserShow['last_watched_episode_data']
   created_at: string | null
   next_air_episode: NextAirEpisode | null

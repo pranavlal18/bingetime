@@ -9,6 +9,7 @@
 export const showKeys = {
   all: ['shows'] as const,
   list: (userId: string) => ['shows', 'list', userId] as const,
+  stopped: (userId: string) => ['shows', 'stopped', userId] as const,
   continueWatching: (userId: string) => ['shows', 'continue-watching', userId] as const,
   detail: (id: string) => ['shows', 'detail', id] as const,
 }

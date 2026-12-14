@@ -17,6 +17,15 @@ export function formatDate(dateStr: string | null): string {
   })
 }
 
+/** Format a stopped-at timestamp for the "Stopped Nov 12" label */
+export function formatStoppedDate(dateStr: string | null | undefined): string {
+  if (!dateStr) return ''
+  return new Date(dateStr).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+  })
+}
+
 /** Calculate progress percentage */
 export function calcProgress(seen: number, total: number): number {
   if (total === 0) return 0

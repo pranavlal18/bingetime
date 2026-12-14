@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS user_shows (
   is_following BOOLEAN DEFAULT true,
   is_favorited BOOLEAN DEFAULT false,
   is_watchlist BOOLEAN DEFAULT false,
+  stopped_at TIMESTAMPTZ,
   archived BOOLEAN DEFAULT false,
   episodes_seen INTEGER DEFAULT 0,
   last_watched_episode_data JSONB,
