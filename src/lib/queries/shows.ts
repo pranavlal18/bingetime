@@ -46,8 +46,11 @@ async function fetchShows(userId: string): Promise<ShowWithUserData[]> {
   // the counts map below is only consulted for library shows, so rows for
   // since-removed shows are simply ignored. Correctness is unchanged.
   //
-  // Query from user_shows (user's library) with join to shows
-  // This ensures ALL shows in user's library are returned, not just is_watchlist=true
+  // Query from user_shows (user's library) with join to shows.
+  // Removing a show writes is_watchlist = false (see removeShowFromLibrary in
+  // ./discover), so the read has to honour that flag or removals never stick —
+  // this matches fetchMovies. The old “no filter” rule existed because the TV
+  // Time import skipped the flag; migrations 00004 / 0012 backfilled every row.
   const showsPromise = supabase
     .from('user_shows')
     .select(`
@@ -71,6 +74,7 @@ async function fetchShows(userId: string): Promise<ShowWithUserData[]> {
       )
     `)
     .eq('user_id', userId)
+    .eq('is_watchlist', true)
 
   const watchedPromise = supabase
     .from('user_episodes')
@@ -111,9 +115,6 @@ async function fetchShows(userId: string): Promise<ShowWithUserData[]> {
   })
 
   if (__DEV__) console.log('🔍 [fetchShows] After mapping:', { count: result.length, watchlist: result.filter(s => s.is_watchlist).length })
-
-  // NO FILTER - show ALL shows in user's library (user_shows table IS the library)
-  // The is_watchlist filter was hiding shows that were imported without that flag
 
   // ── Batch sync episodes_seen ──
   // Uses Math.max to NEVER decrease the counter:
