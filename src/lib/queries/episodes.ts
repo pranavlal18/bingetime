@@ -133,6 +133,7 @@ async function updateEpisodesSeen(
     episodes_seen: count ?? 0,
     is_following: true,
     is_watchlist: true,
+    stopped_at: null, // watching again resumes a stopped show
   }
 
   if (lastWatched) {
@@ -328,6 +329,7 @@ export function useBatchMarkWatched() {
         episodes_seen: count ?? 0,
         is_following: true,
         is_watchlist: true,
+        stopped_at: null, // watching again resumes a stopped show
       }
 
       upsertData.last_watched_episode_data = {

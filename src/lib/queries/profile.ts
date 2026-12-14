@@ -275,6 +275,7 @@ export function useMarkWatched() {
             updated_at: new Date().toISOString(),
             is_watchlist: true,
             is_following: true,
+            stopped_at: null, // watching again resumes a stopped show
           },
           { onConflict: 'show_id,user_id' }
         )

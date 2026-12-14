@@ -455,6 +455,7 @@ export async function addShowToLibrary(item: DiscoverResult, userId: string): Pr
       user_id: userId,
       is_following: true,
       is_watchlist: true,
+      stopped_at: null, // re-adding a stopped show resumes it
     },
     { onConflict: 'show_id,user_id' }
   )

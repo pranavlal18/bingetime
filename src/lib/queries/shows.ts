@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { getImageUrl, getShowBasicDetails } from '@/lib/tmdb'
 import { useAuth } from '@/contexts/AuthContext'
 import { showKeys, episodeKeys, profileKeys } from './keys'
+import { upcomingKeys } from './upcoming'
 import { type ShowWithUserData, type NextAirEpisode, type Show } from '@/types'
 import Toast from 'react-native-toast-message'
 
@@ -31,9 +32,60 @@ function mapRow(row: any): ShowWithUserData {
     is_following: us.is_following ?? true,
     is_favorited: us.is_favorited ?? false,
     is_watchlist: us.is_watchlist ?? false,
+    stopped_at: us.stopped_at ?? null,
     last_watched_episode_data: us.last_watched_episode_data ?? null,
     created_at: us.created_at ?? null,
     next_air_episode: null, // Enriched later in fetchShows
+  }
+}
+
+// Columns for every library-shaped read (active and stopped). Kept in one
+// place so fetchShows and fetchStoppedShows cannot drift apart.
+const LIBRARY_SELECT = `
+  episodes_seen,
+  is_favorited,
+  is_following,
+  is_watchlist,
+  stopped_at,
+  last_watched_episode_data,
+  created_at,
+  shows!inner(
+    id,
+    tmdb_id,
+    tvdb_id,
+    name,
+    status,
+    poster_path,
+    total_episodes,
+    last_air_date,
+    average_runtime,
+    genres
+  )
+`
+
+/** Map a user_shows row joined with shows!inner into the list shape. */
+function mapUserShowRow(row: any): ShowWithUserData {
+  const show = Array.isArray(row.shows) ? row.shows[0] : row.shows
+  return {
+    id: show.id,
+    tmdb_id: show.tmdb_id,
+    tvdb_id: show.tvdb_id,
+    name: show.name,
+    status: show.status,
+    poster_path: show.poster_path,
+    total_episodes: show.total_episodes,
+    last_air_date: show.last_air_date,
+    average_runtime: show.average_runtime ?? null,
+    genres: show.genres ?? null,
+    // User show data
+    episodes_seen: row.episodes_seen ?? 0,
+    is_following: row.is_following ?? true,
+    is_favorited: row.is_favorited ?? false,
+    is_watchlist: row.is_watchlist ?? false,
+    stopped_at: row.stopped_at ?? null,
+    last_watched_episode_data: row.last_watched_episode_data ?? null,
+    created_at: row.created_at ?? null,
+    next_air_episode: null, // Enriched later if needed
   }
 }
 
@@ -53,28 +105,10 @@ async function fetchShows(userId: string): Promise<ShowWithUserData[]> {
   // Time import skipped the flag; migrations 00004 / 0012 backfilled every row.
   const showsPromise = supabase
     .from('user_shows')
-    .select(`
-      episodes_seen,
-      is_favorited,
-      is_following,
-      is_watchlist,
-      last_watched_episode_data,
-      created_at,
-      shows!inner(
-        id,
-        tmdb_id,
-        tvdb_id,
-        name,
-        status,
-        poster_path,
-        total_episodes,
-        last_air_date,
-        average_runtime,
-        genres
-      )
-    `)
+    .select(LIBRARY_SELECT)
     .eq('user_id', userId)
     .eq('is_watchlist', true)
+    .is('stopped_at', null)
 
   const watchedPromise = supabase
     .from('user_episodes')
@@ -89,30 +123,7 @@ async function fetchShows(userId: string): Promise<ShowWithUserData[]> {
   if (error) throw new Error(`Failed to fetch shows: ${error.message}`)
   if (!data) return []
 
-  let result = data.map((row: any) => {
-    const show = Array.isArray(row.shows) ? row.shows[0] : row.shows
-    return {
-      id: show.id,
-      tmdb_id: show.tmdb_id,
-      tvdb_id: show.tvdb_id,
-      name: show.name,
-      status: show.status,
-      poster_path: show.poster_path,
-      total_episodes: show.total_episodes,
-      last_air_date: show.last_air_date,
-      average_runtime: show.average_runtime ?? null,
-      genres: show.genres ?? null,
-      // User show data
-      user_shows: row,
-      episodes_seen: row.episodes_seen ?? 0,
-      is_following: row.is_following ?? true,
-      is_favorited: row.is_favorited ?? false,
-      is_watchlist: row.is_watchlist ?? true, // Default to true for library visibility
-      last_watched_episode_data: row.last_watched_episode_data ?? null,
-      created_at: row.created_at ?? null,
-      next_air_episode: null, // Enriched later if needed
-    }
-  })
+  let result = data.map(mapUserShowRow)
 
   if (__DEV__) console.log('🔍 [fetchShows] After mapping:', { count: result.length, watchlist: result.filter(s => s.is_watchlist).length })
 
@@ -169,6 +180,35 @@ export function useShows() {
       return fetchShows(userId)
     },
     staleTime: 1000 * 60 * 2, // 2 min
+    enabled: !!user,
+  })
+}
+
+// ── Fetch stopped shows (kept for All Shows only) ───
+// Stopping also clears is_watchlist, so no other surface sees these rows;
+// stopped_at is what keeps them reachable (and lets you resume) here.
+
+async function fetchStoppedShows(userId: string): Promise<ShowWithUserData[]> {
+  const { data, error } = await supabase
+    .from('user_shows')
+    .select(LIBRARY_SELECT)
+    .eq('user_id', userId)
+    .not('stopped_at', 'is', null)
+    .order('stopped_at', { ascending: false })
+
+  if (error) throw new Error(`Failed to fetch stopped shows: ${error.message}`)
+  if (!data) return []
+
+  return data.map(mapUserShowRow)
+}
+
+export function useStoppedShows() {
+  const { user } = useAuth()
+
+  return useQuery({
+    queryKey: showKeys.stopped(user?.id ?? ''),
+    queryFn: () => fetchStoppedShows(user?.id ?? ''),
+    staleTime: 1000 * 60 * 2,
     enabled: !!user,
   })
 }
@@ -495,6 +535,7 @@ async function markEpisodeWatched(
         },
         is_following: true,
         is_watchlist: true,
+        stopped_at: null, // watching again resumes a stopped show
       },
       { onConflict: 'show_id,user_id' }
     )
@@ -658,6 +699,190 @@ export function useToggleFavorite() {
         text1: 'Failed to update favorites',
         text2: 'Please check your connection.',
       })
+    },
+  })
+}
+
+// ── Stop / resume a show ──
+//
+// Stopping clears is_watchlist — the gate every library read already honours
+// (Shows tab, Continue Watching, Upcoming, notifications, Discover badge,
+// profile watchlist) — and stamps stopped_at, which is what All Shows reads.
+// Progress, last_watched_episode_data, history, favorites, stats and taste are
+// untouched, so resuming continues at the same episode.
+
+async function stopShow(showId: string, userId: string): Promise<void> {
+  const { error } = await supabase
+    .from('user_shows')
+    .update({ is_watchlist: false, stopped_at: new Date().toISOString() })
+    .eq('show_id', showId)
+    .eq('user_id', userId)
+
+  if (error) throw new Error(`Failed to stop show: ${error.message}`)
+}
+
+async function resumeShow(showId: string, userId: string): Promise<void> {
+  const { error } = await supabase
+    .from('user_shows')
+    .update({ is_watchlist: true, stopped_at: null })
+    .eq('show_id', showId)
+    .eq('user_id', userId)
+
+  if (error) throw new Error(`Failed to resume show: ${error.message}`)
+}
+
+interface ShowCachesSnapshot {
+  list?: ShowWithUserData[]
+  stopped?: ShowWithUserData[]
+  continueWatching?: ShowWithUserData[]
+  detail?: ShowWithUserData
+}
+
+/** Optimistically move the show between the active and stopped list caches. */
+function applyStopState(
+  queryClient: QueryClient,
+  userId: string,
+  showId: string,
+  action: 'stop' | 'resume'
+): ShowCachesSnapshot {
+  const listKey = showKeys.list(userId)
+  const stoppedKey = showKeys.stopped(userId)
+  const cwKey = showKeys.continueWatching(userId)
+  const detailKey = showKeys.detail(showId)
+
+  const list = queryClient.getQueryData<ShowWithUserData[]>(listKey)
+  const stopped = queryClient.getQueryData<ShowWithUserData[]>(stoppedKey)
+  const continueWatching = queryClient.getQueryData<ShowWithUserData[]>(cwKey)
+  const detail = queryClient.getQueryData<ShowWithUserData>(detailKey)
+
+  const moved = (action === 'stop' ? list : stopped)?.find((s) => s.id === showId)
+
+  if (detail) {
+    queryClient.setQueryData<ShowWithUserData>(detailKey, {
+      ...detail,
+      is_watchlist: action === 'resume',
+      stopped_at: action === 'stop' ? new Date().toISOString() : null,
+    })
+  }
+
+  if (action === 'stop') {
+    if (list) queryClient.setQueryData(listKey, list.filter((s) => s.id !== showId))
+    if (continueWatching) {
+      queryClient.setQueryData(cwKey, continueWatching.filter((s) => s.id !== showId))
+    }
+    if (moved) {
+      const next: ShowWithUserData = { ...moved, is_watchlist: false, stopped_at: new Date().toISOString() }
+      queryClient.setQueryData(stoppedKey, [next, ...(stopped ?? []).filter((s) => s.id !== showId)])
+    }
+  } else {
+    if (stopped) queryClient.setQueryData(stoppedKey, stopped.filter((s) => s.id !== showId))
+    if (moved) {
+      const next: ShowWithUserData = { ...moved, is_watchlist: true, stopped_at: null }
+      queryClient.setQueryData(listKey, [next, ...(list ?? []).filter((s) => s.id !== showId)])
+    }
+  }
+
+  return { list, stopped, continueWatching, detail }
+}
+
+function restoreShowCaches(
+  queryClient: QueryClient,
+  userId: string,
+  showId: string,
+  snapshot?: ShowCachesSnapshot
+) {
+  if (!snapshot) return
+  if (snapshot.list) queryClient.setQueryData(showKeys.list(userId), snapshot.list)
+  if (snapshot.stopped) queryClient.setQueryData(showKeys.stopped(userId), snapshot.stopped)
+  if (snapshot.continueWatching) {
+    queryClient.setQueryData(showKeys.continueWatching(userId), snapshot.continueWatching)
+  }
+  if (snapshot.detail) queryClient.setQueryData(showKeys.detail(showId), snapshot.detail)
+}
+
+export function useStopShow() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (showId: string) => stopShow(showId, user?.id ?? ''),
+
+    onMutate: async (showId) => {
+      hapticLight()
+      if (!user) return
+      await queryClient.cancelQueries({ queryKey: showKeys.all })
+      return { snapshot: applyStopState(queryClient, user.id, showId, 'stop') }
+    },
+
+    onError: (_err, showId, context) => {
+      if (user) restoreShowCaches(queryClient, user.id, showId, context?.snapshot)
+      Toast.show({
+        type: 'error',
+        text1: 'Could not stop show',
+        text2: 'Please check your connection and try again.',
+      })
+    },
+
+    onSuccess: (_data, showId) => {
+      hapticSuccess()
+      Toast.show({
+        type: 'success',
+        text1: 'Marked as stopped',
+        text2: 'Tap to undo',
+        onPress: () => {
+          if (!user) return
+          void resumeShow(showId, user.id).finally(() => {
+            queryClient.invalidateQueries({ queryKey: showKeys.all })
+            queryClient.invalidateQueries({ queryKey: upcomingKeys.list(user.id) })
+          })
+        },
+      })
+    },
+
+    onSettled: () => {
+      if (!user) return
+      queryClient.invalidateQueries({ queryKey: showKeys.all })
+      queryClient.invalidateQueries({ queryKey: upcomingKeys.list(user.id) })
+      queryClient.invalidateQueries({ queryKey: ['profile'] })
+      queryClient.invalidateQueries({ queryKey: ['stats'] })
+    },
+  })
+}
+
+export function useResumeShow() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (showId: string) => resumeShow(showId, user?.id ?? ''),
+
+    onMutate: async (showId) => {
+      hapticLight()
+      if (!user) return
+      await queryClient.cancelQueries({ queryKey: showKeys.all })
+      return { snapshot: applyStopState(queryClient, user.id, showId, 'resume') }
+    },
+
+    onError: (_err, showId, context) => {
+      if (user) restoreShowCaches(queryClient, user.id, showId, context?.snapshot)
+      Toast.show({
+        type: 'error',
+        text1: 'Could not resume show',
+        text2: 'Please check your connection and try again.',
+      })
+    },
+
+    onSuccess: () => {
+      hapticSuccess()
+      Toast.show({ type: 'success', text1: 'Back in your watch list' })
+    },
+
+    onSettled: () => {
+      if (!user) return
+      queryClient.invalidateQueries({ queryKey: showKeys.all })
+      queryClient.invalidateQueries({ queryKey: upcomingKeys.list(user.id) })
+      queryClient.invalidateQueries({ queryKey: ['profile'] })
+      queryClient.invalidateQueries({ queryKey: ['stats'] })
     },
   })
 }
