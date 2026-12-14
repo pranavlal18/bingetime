@@ -51,9 +51,6 @@ export const StickerPickerSheet = memo(function StickerPickerSheet({
             </Pressable>
           ))}
         </View>
-        <Text style={[styles.credit, { color: colors.outline }]}>
-          Sticker artwork made with Google Gemini
-        </Text>
       </ScrollView>
     </OverlaySheet>
   )

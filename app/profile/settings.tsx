@@ -1087,7 +1087,6 @@ export default function SettingsPage() {
           {updatesState.downloadError ? (
             <Text style={styles.footerVersion}>dlErr: {updatesState.downloadError.message.slice(0, 90)}</Text>
           ) : null}
-          <Text style={styles.footerVersion}>Chat sticker artwork made with Google Gemini</Text>
         </View>
       </ScrollView>
 
