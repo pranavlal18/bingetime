@@ -260,6 +260,13 @@ export interface WallpaperSettings {
   enabled: boolean
 }
 
+/** Device-local customization owned by one account (never shared between logins). */
+export interface AccountCustomization {
+  customAvatarUri: string | null
+  wallpaper: WallpaperSettings | null
+  displayName: string | null
+}
+
 export interface AppSettings {
   showsViewMode: ViewMode
   moviesViewMode: ViewMode

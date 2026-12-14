@@ -1,11 +1,12 @@
 // ─── Auth Context ───
 // Provides Supabase auth state and methods to the entire app
 
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, ReactNode } from 'react'
 import { Session, User, AuthError } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import { queryClient } from '@/lib/queryClient'
 import { mmkvAsyncStorage } from '@/lib/mmkv'
+import { useAppStore } from '@/stores/appStore'
 
 interface AuthContextType {
   user: User | null
@@ -23,6 +24,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [session, setSession] = useState<Session | null>(null)
   const [loading, setLoading] = useState(true)
+  const activateAccount = useAppStore((s) => s.activateAccount)
+  const latestUserRef = useRef<User | null>(null)
+
+  // Swap the active account's local customization (avatar cache, wallpaper,
+  // display name) whenever the signed-in identity changes — sign-out included.
+  useEffect(() => {
+    latestUserRef.current = user
+    activateAccount(user?.id ?? null)
+  }, [user, activateAccount])
+
+  // Web hydrates the persisted store asynchronously: re-apply the current
+  // account after hydration so a late restore cannot show another account's
+  // customization. Native MMKV hydration is synchronous.
+  useEffect(() => {
+    if (useAppStore.persist.hasHydrated()) return
+    return useAppStore.persist.onFinishHydration(() => {
+      activateAccount(latestUserRef.current?.id ?? null)
+    })
+  }, [activateAccount])
 
   useEffect(() => {
     // Get initial session
