@@ -4,18 +4,7 @@ import { StatusBar } from 'expo-status-bar'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { StyleSheet, ActivityIndicator, View, Linking, Alert, Text, Platform } from 'react-native'
-import {
-  useFonts,
-  Inter_400Regular,
-  Inter_500Medium,
-  Inter_600SemiBold,
-  Inter_700Bold,
-  Inter_800ExtraBold,
-} from '@expo-google-fonts/inter'
-import {
-  BarlowCondensed_700Bold,
-  BarlowCondensed_800ExtraBold,
-} from '@expo-google-fonts/barlow-condensed'
+import { useFonts } from 'expo-font'
 import { useAuth, AuthProvider } from '@/contexts/AuthContext'
 import { KeyboardProvider } from '@/contexts/KeyboardContext'
 import { PortalHost, PortalProvider } from '@/contexts/PortalContext'
@@ -407,13 +396,13 @@ export default function RootLayout() {
   // This gate's blank #15121b view is what users saw after tapping the OTA
   // "Update ready" toast when first-load font settling was slow.
   const [fontsLoaded, fontError] = useFonts({
-    Inter_400Regular,
-    Inter_500Medium,
-    Inter_600SemiBold,
-    Inter_700Bold,
-    Inter_800ExtraBold,
-    BarlowCondensed_700Bold,
-    BarlowCondensed_800ExtraBold,
+    'Inter_400Regular': require('../assets/fonts/Inter_400Regular.ttf'),
+    'Inter_500Medium': require('../assets/fonts/Inter_500Medium.ttf'),
+    'Inter_600SemiBold': require('../assets/fonts/Inter_600SemiBold.ttf'),
+    'Inter_700Bold': require('../assets/fonts/Inter_700Bold.ttf'),
+    'Inter_800ExtraBold': require('../assets/fonts/Inter_800ExtraBold.ttf'),
+    'BarlowCondensed_700Bold': require('../assets/fonts/BarlowCondensed_700Bold.ttf'),
+    'BarlowCondensed_800ExtraBold': require('../assets/fonts/BarlowCondensed_800ExtraBold.ttf'),
   })
   const [fontTimedOut, setFontTimedOut] = useState(false)
   useEffect(() => {
