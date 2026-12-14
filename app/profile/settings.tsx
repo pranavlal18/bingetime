@@ -271,6 +271,8 @@ export default function SettingsPage() {
   const { data: myProfile } = useMyProfile()
   const updateMyProfile = useUpdateMyProfile()
   const { animatedPaddingStyle, onLayout } = useKeyboardOverlap(true)
+  // TEMP-OTA-DIAG: live expo-updates state for OTA delivery diagnosis (remove after solved)
+  const updatesState = Updates.useUpdates()
 
   // Store bindings — view modes share fields with the pages' grid/list icons
   const notificationsEnabled = useAppStore((s) => s.notificationsEnabled)
@@ -1071,10 +1073,20 @@ export default function SettingsPage() {
 
         {/* App footer — moved from profile */}
         <View style={styles.footer}>
-          <Text style={styles.footerText}>BingeTime · OTA pipeline ✓</Text>
+          <Text style={styles.footerText}>BingeTime</Text>
           <Text style={styles.footerVersion}>
             v{Constants.expoConfig?.version ?? '1.3.1'} · {Updates.isEmbeddedLaunch ? 'embedded bundle' : `OTA ${(Updates.updateId ?? '').slice(0, 8)}`} · rt {(Updates.runtimeVersion ?? 'none').slice(0, 12)}
           </Text>
+          {/* TEMP-OTA-DIAG */}
+          <Text style={styles.footerVersion}>
+            {updatesState.isChecking ? 'ota: checking… ' : ''}avail:{String(updatesState.isUpdateAvailable)} pend:{String(updatesState.isUpdatePending)}
+          </Text>
+          {updatesState.checkError ? (
+            <Text style={styles.footerVersion}>checkErr: {updatesState.checkError.message.slice(0, 90)}</Text>
+          ) : null}
+          {updatesState.downloadError ? (
+            <Text style={styles.footerVersion}>dlErr: {updatesState.downloadError.message.slice(0, 90)}</Text>
+          ) : null}
           <Text style={styles.footerVersion}>Chat sticker artwork made with Google Gemini</Text>
         </View>
       </ScrollView>

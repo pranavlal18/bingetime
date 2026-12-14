@@ -31,7 +31,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // appVersionSource is 'local': versionCode must be bumped manually on
     // every production release, otherwise Android sees every APK as the
     // same versionCode (1) and may refuse it as not-an-update.
-    versionCode: 4,
+    versionCode: 5,
   },
   web: {
     favicon: './assets/favicon.png',
