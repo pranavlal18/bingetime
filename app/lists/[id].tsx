@@ -554,6 +554,7 @@ export default function SharedListDetailScreen() {
           typingLabel={typingLabel}
           replyingTo={replyingTo}
           editingMessage={editingMsg}
+          stickersEnabled={false}
           onCancelReplyOrEdit={() => {
             setReplyingTo(null)
             setEditingMsg(null)

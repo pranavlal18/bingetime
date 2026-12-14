@@ -7,6 +7,12 @@ import {
   TextInput,
   View,
 } from 'react-native'
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated'
 import { Image } from 'expo-image'
 import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -27,6 +33,8 @@ interface ChatComposerProps {
   replyingTo: ChatMessageView | null
   editingMessage: ChatMessageView | null
   showEpisodeLockOption?: boolean
+  /** Shared-list chats have no sticker column — hide the sticker icon there. */
+  stickersEnabled?: boolean
   onCancelReplyOrEdit: () => void
   onTyping?: () => void
   onFocusInput?: () => void
@@ -50,6 +58,7 @@ export const ChatComposer = memo(function ChatComposer({
   replyingTo,
   editingMessage,
   showEpisodeLockOption = false,
+  stickersEnabled = true,
   onCancelReplyOrEdit,
   onTyping,
   onFocusInput,
@@ -88,9 +97,28 @@ export const ChatComposer = memo(function ChatComposer({
 
   // For new messages, allow rapid sending without waiting on network round-trips;
   // only lock submit during an edit save so edited text isn't lost on error.
+  const hasContent = draft.trim().length > 0 || !!attachment
   const canSubmit = editingMessage
     ? draft.trim().length > 0 && !isPending
-    : draft.trim().length > 0 || !!attachment
+    : hasContent
+
+  // Sticker fades/slides out and Send fades/slides in once the box has content.
+  const actionProgress = useSharedValue(0)
+  useEffect(() => {
+    actionProgress.value = withTiming(hasContent ? 1 : 0, {
+      duration: 160,
+      easing: Easing.out(Easing.quad),
+    })
+  }, [hasContent, actionProgress])
+  const stickerAnimatedStyle = useAnimatedStyle(() => ({
+    width: (stickersEnabled ? 28 : 0) * (1 - actionProgress.value),
+    opacity: 1 - actionProgress.value,
+  }))
+  const sendAnimatedStyle = useAnimatedStyle(() => ({
+    width: hasContent ? 52 * actionProgress.value : 0,
+    opacity: actionProgress.value,
+    transform: [{ scale: 0.8 + 0.2 * actionProgress.value }],
+  }))
 
   const handleSubmit = async () => {
     if (!canSubmit) return
@@ -210,107 +238,127 @@ export const ChatComposer = memo(function ChatComposer({
         </View>
       )}
 
-      {/* Input Row */}
+      {/* Spoiler mask strip — sits right above the unified bar */}
+      {isSpoiler && !editingMessage && (
+        <View
+          style={[
+            styles.spoilerStrip,
+            { backgroundColor: colors.surfaceContainerHighest, borderColor: colors.primary },
+          ]}
+        >
+          <Ionicons name="eye-off-outline" size={16} color={colors.primary} />
+          <Text style={[styles.spoilerStripText, { color: colors.primary }]}>
+            Spoiler mask ON · Tap to reveal
+          </Text>
+          <Pressable
+            onPress={() => {
+              hapticLight()
+              setIsSpoiler(false)
+            }}
+            hitSlop={8}
+            accessibilityLabel="Turn spoiler mask off"
+          >
+            <Ionicons name="close" size={17} color={colors.onSurfaceVariant} />
+          </Pressable>
+        </View>
+      )}
+
+      {/* Unified typing bar: bare icons inside one pill, Send outside when content exists */}
       <View style={styles.inputRow}>
-        {!editingMessage && (
-          <>
+        <View
+          style={[
+            styles.pill,
+            {
+              backgroundColor: colors.surfaceContainerHighest,
+              borderColor: isSpoiler ? colors.primary : 'rgba(255,255,255,0.08)',
+            },
+          ]}
+        >
+          {!editingMessage && (
             <Pressable
               onPress={() => {
                 hapticLight()
                 setShowAttach(true)
               }}
               accessibilityLabel="Attach movie or show"
-              style={[styles.iconBtn, { backgroundColor: colors.surfaceContainerHighest }]}
+              style={styles.bareIcon}
             >
-              <Ionicons name="add" size={20} color={colors.primary} />
+              <Ionicons name="add" size={22} color={colors.onSurfaceVariant} />
             </Pressable>
-
-            <Pressable
-              onPress={() => {
-                hapticLight()
-                if (showEpisodeLockOption) {
-                  setShowEpPicker(true)
-                } else {
-                  setIsSpoiler((v) => !v)
-                }
-              }}
-              accessibilityLabel="Spoiler option"
-              style={[
-                styles.iconBtn,
-                {
-                  backgroundColor:
-                    isSpoiler || spoilerEpisode !== null
-                      ? colors.primary
-                      : colors.surfaceContainerHighest,
-                },
-              ]}
-            >
-              <Ionicons
-                name={showEpisodeLockOption ? 'lock-closed-outline' : 'eye-off-outline'}
-                size={17}
-                color={
-                  isSpoiler || spoilerEpisode !== null
-                    ? colors.onPrimary
-                    : colors.onSurfaceVariant
-                }
-              />
-            </Pressable>
-
-            <Pressable
-              onPress={() => {
-                hapticLight()
-                setShowStickers(true)
-              }}
-              accessibilityLabel="Send a sticker"
-              style={[styles.iconBtn, { backgroundColor: colors.surfaceContainerHighest }]}
-            >
-              <Ionicons name="happy-outline" size={20} color={colors.onSurfaceVariant} />
-            </Pressable>
-          </>
-        )}
-
-        <TextInput
-          ref={inputRef}
-          value={draft}
-          onChangeText={(txt) => {
-            setDraft(txt)
-            if (txt.trim().length > 0) onTyping?.()
-          }}
-          placeholder={placeholder}
-          placeholderTextColor={colors.outline}
-          maxLength={500}
-          multiline
-          onFocus={onFocusInput}
-          style={[
-            styles.input,
-            {
-              backgroundColor: colors.surfaceContainerHighest,
-              color: colors.onSurface,
-            },
-          ]}
-        />
-
-        <Pressable
-          onPress={handleSubmit}
-          disabled={!canSubmit}
-          accessibilityLabel={editingMessage ? 'Save edit' : 'Send message'}
-          style={[
-            styles.sendBtn,
-            {
-              backgroundColor: canSubmit ? colors.primary : colors.surfaceContainerHighest,
-            },
-          ]}
-        >
-          {editingMessage && isPending ? (
-            <ActivityIndicator size="small" color={colors.onPrimary} />
-          ) : (
-            <Ionicons
-              name={editingMessage ? 'checkmark' : 'send'}
-              size={16}
-              color={canSubmit ? colors.onPrimary : colors.onSurfaceVariant}
-            />
           )}
-        </Pressable>
+
+          <TextInput
+            ref={inputRef}
+            value={draft}
+            onChangeText={(txt) => {
+              setDraft(txt)
+              if (txt.trim().length > 0) onTyping?.()
+            }}
+            placeholder={placeholder}
+            placeholderTextColor={colors.outline}
+            maxLength={500}
+            multiline
+            onFocus={onFocusInput}
+            style={[styles.input, { color: colors.onSurface }]}
+          />
+
+          {!editingMessage && (
+            <>
+              <Pressable
+                onPress={() => {
+                  hapticLight()
+                  if (showEpisodeLockOption) {
+                    setShowEpPicker(true)
+                  } else {
+                    setIsSpoiler((v) => !v)
+                  }
+                }}
+                accessibilityLabel="Spoiler option"
+                style={styles.bareIcon}
+              >
+                <Ionicons
+                  name={showEpisodeLockOption ? 'lock-closed-outline' : 'eye-off-outline'}
+                  size={20}
+                  color={isSpoiler || spoilerEpisode !== null ? colors.primary : colors.onSurfaceVariant}
+                />
+              </Pressable>
+
+              {stickersEnabled && (
+                <Animated.View style={[styles.stickerWrap, stickerAnimatedStyle]} pointerEvents={hasContent ? 'none' : 'auto'}>
+                  <Pressable
+                    onPress={() => {
+                      hapticLight()
+                      setShowStickers(true)
+                    }}
+                    accessibilityLabel="Send a sticker"
+                    style={styles.bareIcon}
+                  >
+                    <Ionicons name="happy-outline" size={21} color={colors.onSurfaceVariant} />
+                  </Pressable>
+                </Animated.View>
+              )}
+            </>
+          )}
+        </View>
+
+        <Animated.View style={[styles.sendWrap, sendAnimatedStyle]} pointerEvents={hasContent ? 'auto' : 'none'}>
+          <Pressable
+            onPress={handleSubmit}
+            disabled={!canSubmit}
+            accessibilityLabel={editingMessage ? 'Save edit' : 'Send message'}
+            style={[styles.sendBtn, { backgroundColor: colors.primary }]}
+          >
+            {editingMessage && isPending ? (
+              <ActivityIndicator size="small" color={colors.onPrimary} />
+            ) : (
+              <Ionicons
+                name={editingMessage ? 'checkmark' : 'send'}
+                size={17}
+                color={colors.onPrimary}
+              />
+            )}
+          </Pressable>
+        </Animated.View>
       </View>
 
       <AttachTitleSheet
@@ -319,7 +367,7 @@ export const ChatComposer = memo(function ChatComposer({
         onSelect={setAttachment}
       />
 
-      <StickerPickerSheet
+      {stickersEnabled && <StickerPickerSheet
         visible={showStickers}
         onClose={() => setShowStickers(false)}
         onSelect={(sticker) => {
@@ -335,7 +383,7 @@ export const ChatComposer = memo(function ChatComposer({
             sticker: { slug: sticker.slug, name: sticker.name },
           })
         }}
-      />
+      />}
 
       {/* Club Spoiler Gate Picker Sheet */}
       <OverlaySheet
@@ -457,11 +505,32 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   epLockText: { fontFamily: 'Inter_700Bold', fontSize: 11 },
-  inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
-  iconBtn: {
-    width: 38,
+  spoilerStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  spoilerStripText: { flex: 1, fontFamily: 'Inter_600SemiBold', fontSize: 12 },
+  stickerWrap: { height: 38, overflow: 'hidden' },
+  sendWrap: { height: 44, overflow: 'hidden', alignItems: 'flex-end', justifyContent: 'center' },
+  inputRow: { flexDirection: 'row', alignItems: 'flex-end' },
+  pill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    borderWidth: 1,
+    borderRadius: 24,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    minHeight: 46,
+  },
+  bareIcon: {
+    width: 28,
     height: 38,
-    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -469,16 +538,15 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 38,
     maxHeight: 96,
-    borderRadius: 19,
-    paddingHorizontal: 14,
     paddingVertical: 9,
+    paddingHorizontal: 4,
     fontFamily: 'Inter_400Regular',
     fontSize: 14,
   },
   sendBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },

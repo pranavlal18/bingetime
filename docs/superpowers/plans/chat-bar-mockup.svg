@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="908" height="742" viewBox="-24 -6 908 742">
+  <defs>
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap');
+    </style>
+  </defs>
+  <rect x="-24" y="-6" width="908" height="742" fill="#15121b" />
+  <g id="text_1">
+  </g>
+  <g id="text_2">
+  </g>
+  <g id="rect_3">
+    <rect x="60" y="120" width="780" height="66" rx="33" fill="#211d2b" stroke="#3a3348" stroke-width="2" />
+  </g>
+  <g id="text_4">
+  </g>
+  <g id="text_5">
+  </g>
+  <g id="text_6">
+  </g>
+  <g id="text_7">
+  </g>
+  <g id="text_8">
+  </g>
+  <g id="rect_9">
+    <rect x="60" y="285" width="680" height="66" rx="33" fill="#211d2b" stroke="#3a3348" stroke-width="2" />
+  </g>
+  <g id="text_10">
+  </g>
+  <g id="text_11">
+  </g>
+  <g id="text_12">
+  </g>
+  <g id="circle_13">
+    <circle cx="770" cy="285" r="33" fill="#d0bcff" stroke="#333333" stroke-width="1.5" />
+  </g>
+  <g id="text_14">
+  </g>
+  <g id="text_15">
+  </g>
+  <g id="rect_16">
+    <rect x="60" y="455" width="780" height="52" rx="14" fill="#211d2b" stroke="#3a3348" stroke-width="1" />
+  </g>
+  <g id="text_17">
+  </g>
+  <g id="text_18">
+  </g>
+  <g id="text_19">
+  </g>
+  <g id="rect_20">
+    <rect x="60" y="525" width="780" height="66" rx="33" fill="#211d2b" stroke="#d0bcff" stroke-width="3" />
+  </g>
+  <g id="text_21">
+  </g>
+  <g id="text_22">
+  </g>
+  <g id="text_23">
+  </g>
+  <g id="text_24">
+  </g>
+  <g id="text_25">
+  </g>
+  <g id="text_26">
+  </g>
+  <text x="60" y="30" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="26" font-weight="normal" fill="#d0bcff"><tspan font-weight="bold">Chat typing bar — unified pill</tspan></text>
+  <text x="60" y="85" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="16" font-weight="normal" fill="#9a91a8">1. EMPTY — full-width bar, no Send</text>
+  <text x="95" y="137" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="28" font-weight="normal" fill="#9a91a8">+</text>
+  <text x="150" y="141" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="21" font-weight="normal" fill="#9a91a8">Message...</text>
+  <text x="685" y="139" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="25" font-weight="normal" fill="#9a91a8">⊘</text>
+  <text x="765" y="139" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="25" font-weight="normal" fill="#9a91a8">☺</text>
+  <text x="60" y="250" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="16" font-weight="normal" fill="#9a91a8">2. TYPING — sticker hides, Send fades in</text>
+  <text x="95" y="302" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="28" font-weight="normal" fill="#9a91a8">+</text>
+  <text x="150" y="306" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="21" font-weight="normal" fill="#f5f0ff">Ennik vayya reenu</text>
+  <text x="640" y="304" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="25" font-weight="normal" fill="#9a91a8">⊘</text>
+  <text x="788" y="300" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="24" font-weight="normal" fill="#1a1523">➤</text>
+  <text x="60" y="420" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="16" font-weight="normal" fill="#9a91a8">3. SPOILER ON — highlighted border + strip</text>
+  <text x="90" y="467" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="20" font-weight="normal" fill="#d0bcff">⊘</text>
+  <text x="126" y="468" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="17" font-weight="normal" fill="#d0bcff"><tspan font-weight="bold">Spoiler mask ON · Tap to reveal</tspan></text>
+  <text x="800" y="468" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="19" font-weight="normal" fill="#9a91a8">✕</text>
+  <text x="95" y="542" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="28" font-weight="normal" fill="#9a91a8">+</text>
+  <text x="150" y="546" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="21" font-weight="normal" fill="#9a91a8">Message...</text>
+  <text x="685" y="544" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="25" font-weight="normal" fill="#d0bcff">⊘</text>
+  <text x="765" y="544" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="25" font-weight="normal" fill="#9a91a8">☺</text>
+  <text x="60" y="650" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="14" font-weight="normal" fill="#7a7188">Icons sit inside the pill, no circles · DM keeps ☺, shared-list chat hides it · reply/edit banners stay above</text>
+  <text x="60" y="700" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="14" font-weight="normal" fill="#7a7188">Tokens: pill = surfaceContainerHighest · border/primary = colors.primary · text = onSurface / outline</text>
+</svg>
