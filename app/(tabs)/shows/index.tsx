@@ -22,6 +22,7 @@ import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import { useTheme } from '@/contexts/ThemeContext'
 import { typography, spacing, borderRadius } from '@/theme'
 import ShowCard from '@/components/shows/ShowCard'
+import { ShowActionsSheet } from '@/components/shows/ShowActionsSheet'
 import EpisodeCard from '@/components/shows/EpisodeCard'
 import EpisodeSection from '@/components/shows/EpisodeSection'
 import SkeletonEpisodeCard from '@/components/shows/SkeletonEpisodeCard'
@@ -45,6 +46,7 @@ export default function ShowsScreen() {
   const insets = useSafeAreaInsets()
   const [activeTab, setActiveTab] = useState<ShowsTabKind>('watchlist')
   const [haventLimit, setHaventLimit] = useState(5)
+  const [actionShow, setActionShow] = useState<ShowWithUserData | null>(null)
   const viewMode = useAppStore((s) => s.showsViewMode)
   const setViewMode = useAppStore((s) => s.setShowsViewMode)
   const { colors } = useTheme()
@@ -129,11 +131,22 @@ export default function ShowsScreen() {
   // Dep on newSeasonIds is intentional: when async detection completes, a new
   // callback makes FlashList re-render items so badges appear. ShowCard's memo
   // then limits actual re-renders to cards whose badge/prop actually changed.
+  const handleLongPress = useCallback((show: ShowWithUserData) => {
+    hapticLight()
+    setActionShow(show)
+  }, [])
+
+  const closeActions = useCallback(() => setActionShow(null), [])
+
   const renderGridItem = useCallback(
     ({ item }: { item: ShowWithUserData }) => (
-      <ShowCard show={item} isNewSeason={newSeasonIds.includes(item.id)} />
+      <ShowCard
+        show={item}
+        isNewSeason={newSeasonIds.includes(item.id)}
+        onLongPress={handleLongPress}
+      />
     ),
-    [newSeasonIds]
+    [newSeasonIds, handleLongPress]
   )
 
   const renderEpisodeItem = useCallback(
@@ -580,6 +593,8 @@ export default function ShowsScreen() {
           />
         )
       )}
+
+      <ShowActionsSheet show={actionShow} onClose={closeActions} />
     </View>
   )
 }

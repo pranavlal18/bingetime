@@ -27,10 +27,15 @@ const CARD_WIDTH = (SCREEN_WIDTH - 40 - 16) / 2 // 40 outer margins, 16 gap = 2 
 interface ShowCardProps {
   show: ShowWithUserData
   onMarkWatched?: (showId: string) => void
+  onLongPress?: (show: ShowWithUserData) => void
   isNewSeason?: boolean
 }
 
-const ShowCard = memo(function ShowCard({ show, isNewSeason = false }: ShowCardProps) {
+const ShowCard = memo(function ShowCard({
+  show,
+  onLongPress,
+  isNewSeason = false,
+}: ShowCardProps) {
   const { colors } = useTheme()
   const queryClient = useQueryClient()
 
@@ -39,6 +44,12 @@ const ShowCard = memo(function ShowCard({ show, isNewSeason = false }: ShowCardP
     if (show.tmdb_id != null) prefetchTitleDetails('tv', show.tmdb_id, queryClient)
     router.push(`/show/${show.id}`)
   }, [show.id, show.tmdb_id, queryClient])
+
+  const handleLongPress = useCallback(() => {
+    if (!onLongPress) return
+    hapticLight()
+    onLongPress(show)
+  }, [onLongPress, show])
 
   const posterUrl = getImageUrl(show.poster_path, 'w342')
   const placeholderUrl = getImageUrl(show.poster_path, 'w92')
@@ -57,6 +68,7 @@ const ShowCard = memo(function ShowCard({ show, isNewSeason = false }: ShowCardP
 
   const showHaventWatched = isHaventWatched(show)
   const showNewSeason = isNewSeason
+  const isStopped = !!show.stopped_at
 
   const styles = useMemo(() => StyleSheet.create({
   card: {
@@ -76,6 +88,24 @@ const ShowCard = memo(function ShowCard({ show, isNewSeason = false }: ShowCardP
   poster: {
     width: '100%',
     height: '100%',
+  },
+  posterStopped: {
+    opacity: 0.55,
+  },
+  stoppedBadge: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
+    backgroundColor: 'rgba(0,0,0,0.72)',
+    borderRadius: 12,
+    paddingHorizontal: 7,
+    paddingVertical: spacing.unit,
+  },
+  stoppedBadgeText: {
+    fontFamily: 'Inter',
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.6,
   },
   posterPlaceholder: {
     width: '100%',
@@ -140,7 +170,7 @@ const ShowCard = memo(function ShowCard({ show, isNewSeason = false }: ShowCardP
           source={{ uri: posterUrl }}
           placeholder={placeholderUrl ? { uri: placeholderUrl } : undefined}
           recyclingKey={posterUrl ?? undefined}
-          style={styles.poster}
+          style={[styles.poster, isStopped && styles.posterStopped]}
           contentFit="cover"
           cachePolicy="memory-disk"
           transition={200}
@@ -151,38 +181,54 @@ const ShowCard = memo(function ShowCard({ show, isNewSeason = false }: ShowCardP
         </View>
       )}
 
-      {/* New Season badge (highest priority) */}
-      {showNewSeason && (
-        <View style={styles.newSeasonBadge}>
-          <Ionicons name="sparkles" size={14} color={colors.onPrimaryContainer} />
+      {/* Stopped badge wins over every other status badge */}
+      {isStopped ? (
+        <View style={styles.stoppedBadge}>
+          <Text style={[styles.stoppedBadgeText, { color: colors.statusStopped }]}>
+            STOPPED
+          </Text>
         </View>
-      )}
+      ) : (
+        <>
+          {/* New Season badge (highest priority) */}
+          {showNewSeason && (
+            <View style={styles.newSeasonBadge}>
+              <Ionicons name="sparkles" size={14} color={colors.onPrimaryContainer} />
+            </View>
+          )}
 
-      {/* Haven't watched badge */}
-      {!showNewSeason && showHaventWatched && !isComplete && !isUpToDate && (
-        <View style={styles.inactiveBadge}>
-          <Ionicons name="time-outline" size={18} color={colors.onTertiaryContainer} />
-        </View>
-      )}
+          {/* Haven't watched badge */}
+          {!showNewSeason && showHaventWatched && !isComplete && !isUpToDate && (
+            <View style={styles.inactiveBadge}>
+              <Ionicons name="time-outline" size={18} color={colors.onTertiaryContainer} />
+            </View>
+          )}
 
-      {/* Complete badge */}
-      {isComplete && (
-        <View style={styles.completeBadge}>
-          <Ionicons name="checkmark-circle" size={18} color={colors.statusFinished} />
-        </View>
-      )}
+          {/* Complete badge */}
+          {isComplete && (
+            <View style={styles.completeBadge}>
+              <Ionicons name="checkmark-circle" size={18} color={colors.statusFinished} />
+            </View>
+          )}
 
-      {/* Up to date badge */}
-      {isUpToDate && (
-        <View style={styles.upToDateBadge}>
-          <Ionicons name="checkmark-circle" size={18} color={colors.statusUpToDate} />
-        </View>
+          {/* Up to date badge */}
+          {isUpToDate && (
+            <View style={styles.upToDateBadge}>
+              <Ionicons name="checkmark-circle" size={18} color={colors.statusUpToDate} />
+            </View>
+          )}
+        </>
       )}
     </>
   )
 
   return (
-    <Pressable style={styles.card} onPress={handlePress}>
+    <Pressable
+      style={styles.card}
+      onPress={handlePress}
+      onLongPress={onLongPress ? handleLongPress : undefined}
+      delayLongPress={350}
+    >
       {/* Poster */}
       <View style={styles.posterContainer}>
         {posterContent}

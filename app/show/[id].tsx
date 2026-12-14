@@ -22,6 +22,8 @@ import {
   useMarkWatched,
   useToggleFavorite,
   useUpdateShowRuntime,
+  useStopShow,
+  useResumeShow,
 } from '@/lib/queries/shows'
 import { useSeasonEpisodes, useToggleEpisodeWatched, useBatchMarkWatched } from '@/lib/queries/episodes'
 import { getShowDetails, getImageUrl } from '@/lib/tmdb'
@@ -38,10 +40,11 @@ import TappableLogoPills from '@/components/detail/TappableLogoPills'
 import { useTitleCredits } from '@/lib/queries/credits'
 import { TitleFriendsSection } from '@/components/friends/TitleFriendsSection'
 
-import { isAired, getDaysUntilAiring, isNew, formatRuntime } from '@/utils'
+import { isAired, getDaysUntilAiring, isNew, formatRuntime, formatStoppedDate } from '@/utils'
 import type { EpisodeWithStatus } from '@/lib/queries/episodes'
 import type { TMDbShowDetails } from '@/types'
 import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
+import { ShowActionsSheet } from '@/components/shows/ShowActionsSheet'
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window')
 const BACKDROP_HEIGHT = 380
@@ -287,6 +290,39 @@ export default function ShowDetailScreen() {
           flexDirection: 'row',
           alignItems: 'center',
           gap: 10,
+        },
+
+        // ⋯ actions button — same circle as ♥ / ✓ in the hero
+        moreButton: {
+          width: 28,
+          height: 28,
+          borderRadius: 14,
+          backgroundColor: 'rgba(0,0,0,0.55)',
+          borderWidth: 1.5,
+          borderColor: 'rgba(255,255,255,0.25)',
+          justifyContent: 'center',
+          alignItems: 'center',
+        },
+
+        // Stop / resume row at the bottom of the Details tab
+        libraryActionRow: {
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 12,
+          paddingVertical: 14,
+          marginTop: spacing.stackMd,
+          borderTopWidth: 1,
+          borderTopColor: colors.outlineVariant,
+        },
+        libraryActionLabel: {
+          fontFamily: 'Inter',
+          fontSize: 14,
+          fontWeight: '600',
+        },
+        libraryActionSubtitle: {
+          fontSize: 12,
+          color: colors.outline,
+          marginTop: 2,
         },
 
         // Content body
@@ -704,6 +740,9 @@ export default function ShowDetailScreen() {
   const [selectedSeasonNumber, setSelectedSeasonNumber] = useState<number | null>(null)
   const [selectedEpisode, setSelectedEpisode] = useState<EpisodeWithStatus | null>(null)
   const [showEpisodeModal, setShowEpisodeModal] = useState(false)
+  const [showActions, setShowActions] = useState(false)
+  const { mutate: stopShow } = useStopShow()
+  const { mutate: resumeShow } = useResumeShow()
 
   // Determine default season from last watched data, or 1
   const defaultSeason = useMemo(() => {
@@ -720,6 +759,7 @@ export default function ShowDetailScreen() {
 
   // ── Season episodes query (works for library items and TMDB fallback) ──
   const hasLocalData = !!show
+  const isStopped = !!show?.stopped_at
   // Route param `id` may be a TMDb ID when navigated from Friends / Discover / Shared Lists;
   // always use the Supabase show UUID for user_episodes queries and mutations.
   const resolvedShowId = show?.id ?? rawId
@@ -974,6 +1014,20 @@ export default function ShowDetailScreen() {
                 libraryId={show?.id}
                 size={28}
               />
+              {hasLocalData && (
+                <Pressable
+                  onPress={() => {
+                    hapticLight()
+                    setShowActions(true)
+                  }}
+                  style={styles.moreButton}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="More actions"
+                >
+                  <Ionicons name="ellipsis-horizontal" size={16} color="#fff" />
+                </Pressable>
+              )}
             </View>
           ) : null}
 
@@ -1128,6 +1182,41 @@ export default function ShowDetailScreen() {
 
               {/* Cast */}
               <CastRow cast={credits?.cast} isLoading={castLoading} />
+
+              {/* Stop / resume — the labelled path, after reading the details */}
+              {hasLocalData && show ? (
+                <Pressable
+                  onPress={() => {
+                    hapticLight()
+                    if (isStopped) resumeShow(show.id)
+                    else stopShow(show.id)
+                  }}
+                  style={styles.libraryActionRow}
+                  accessibilityRole="button"
+                  accessibilityLabel={isStopped ? 'Resume watching' : 'Stop watching'}
+                >
+                  <Ionicons
+                    name={isStopped ? 'play-circle-outline' : 'remove-circle-outline'}
+                    size={22}
+                    color={isStopped ? colors.primary : colors.statusStopped}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      style={[
+                        styles.libraryActionLabel,
+                        { color: isStopped ? colors.primary : colors.onSurface },
+                      ]}
+                    >
+                      {isStopped ? 'Resume watching' : 'Stop watching'}
+                    </Text>
+                    {isStopped && show.stopped_at ? (
+                      <Text style={styles.libraryActionSubtitle}>
+                        Stopped {formatStoppedDate(show.stopped_at)}
+                      </Text>
+                    ) : null}
+                  </View>
+                </Pressable>
+              ) : null}
             </>
           ) : (
             <>
@@ -1375,6 +1464,12 @@ export default function ShowDetailScreen() {
         onToggleWatched={handleModalToggle}
         isPending={selectedEpisode ? pendingEpisodeKeys.has(`${selectedEpisode.episodeNumber}`) : false}
         isAired={selectedEpisode ? isAired(selectedEpisode.airDate) : false}
+      />
+
+      {/* ⋯ actions — stop / resume */}
+      <ShowActionsSheet
+        show={showActions ? show ?? null : null}
+        onClose={() => setShowActions(false)}
       />
     </View>
   )

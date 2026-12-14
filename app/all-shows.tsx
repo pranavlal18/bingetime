@@ -15,17 +15,18 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { router, Stack } from 'expo-router'
 import { hapticLight } from '@/utils/haptics'
-import { useShows } from '@/lib/queries/shows'
+import { useShows, useStoppedShows, useResumeShow, useMarkWatched } from '@/lib/queries/shows'
 import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import { typography, spacing, borderRadius } from '@/theme'
 import { useTheme } from '@/contexts/ThemeContext'
 import ShowCard from '@/components/shows/ShowCard'
 import ShowListItem from '@/components/shows/ShowListItem'
+import { ShowActionsSheet } from '@/components/shows/ShowActionsSheet'
 import type { ShowWithUserData } from '@/lib/queries/shows'
 
 // ── Filter type ──
 
-type ShowFilter = 'all' | 'watching' | 'not-started' | 'up-to-date' | 'finished'
+type ShowFilter = 'all' | 'watching' | 'stopped' | 'not-started' | 'up-to-date' | 'finished'
 
 interface FilterChip {
   key: ShowFilter
@@ -36,6 +37,9 @@ interface FilterChip {
 // ── Filter logic ──
 
 function getShowStatus(show: ShowWithUserData): ShowFilter {
+  // Stopped wins over every progress state so nothing is double-counted.
+  if (show.stopped_at) return 'stopped'
+
   const seen = show.episodes_seen
   const total = show.total_episodes
   const status = show.status
@@ -68,8 +72,24 @@ export default function AllShowsScreen() {
   const setViewMode = useAppStore((s) => s.setShowsViewMode)
 
   const { data: shows, isLoading, isRefetching, refetch } = useShows()
+  const {
+    data: stoppedShows,
+    isLoading: stoppedLoading,
+    isRefetching: stoppedRefetching,
+    refetch: refetchStopped,
+  } = useStoppedShows()
+  const { mutate: resumeShow } = useResumeShow()
+  const { mutate: markWatched } = useMarkWatched()
+
+  // All Shows is the only surface that keeps stopped shows, so it reads both
+  // lists and merges them (the two queries are mutually exclusive).
+  const libraryShows = useMemo(
+    () => [...(shows ?? []), ...(stoppedShows ?? [])],
+    [shows, stoppedShows]
+  )
 
   const [activeFilter, setActiveFilter] = useState<ShowFilter>('all')
+  const [actionShow, setActionShow] = useState<ShowWithUserData | null>(null)
 
   const isGrid = viewMode === 'poster-grid'
 
@@ -78,6 +98,7 @@ export default function AllShowsScreen() {
   const filterChips = useMemo((): FilterChip[] => [
     { key: 'all', label: 'All', color: colors.primary },
     { key: 'watching', label: 'Watching', color: colors.statusWatching },
+    { key: 'stopped', label: 'Stopped', color: colors.statusStopped },
     { key: 'not-started', label: "Haven't started", color: colors.onSurfaceVariant },
     { key: 'up-to-date', label: 'Up to date', color: colors.statusUpToDate },
     { key: 'finished', label: 'Finished', color: colors.statusFinished },
@@ -202,27 +223,25 @@ export default function AllShowsScreen() {
   // ── Derive counts per filter ──
 
   const filterCounts = useMemo(() => {
-    if (!shows) return new Map<ShowFilter, number>()
     const counts = new Map<ShowFilter, number>()
     for (const chip of filterChips) {
       counts.set(chip.key, 0)
     }
-    for (const show of shows) {
+    for (const show of libraryShows) {
       const status = getShowStatus(show)
       counts.set(status, (counts.get(status) ?? 0) + 1)
       // Also increment "all"
       counts.set('all', (counts.get('all') ?? 0) + 1)
     }
     return counts
-  }, [shows])
+  }, [libraryShows, filterChips])
 
   // ── Filtered list ──
 
   const filteredShows = useMemo(() => {
-    if (!shows) return []
-    if (activeFilter === 'all') return shows
-    return shows.filter((s) => getShowStatus(s) === activeFilter)
-  }, [shows, activeFilter])
+    if (activeFilter === 'all') return libraryShows
+    return libraryShows.filter((s) => getShowStatus(s) === activeFilter)
+  }, [libraryShows, activeFilter])
 
   // ── Filter Chip ──
 
@@ -272,24 +291,46 @@ export default function AllShowsScreen() {
     setViewMode(isGrid ? 'thumbnail-list' : 'poster-grid')
   }, [isGrid, setViewMode])
 
-  const handleMarkWatched = useCallback((_showId: string) => {
-    // The swipe-to-watch is handled by the mutation in ShowListItem/ShowCard
-    // but we just trigger the refetch
+  const handleMarkWatched = useCallback((showId: string) => {
+    markWatched({ showId })
+  }, [markWatched])
+
+  const handleLongPress = useCallback((show: ShowWithUserData) => {
+    hapticLight()
+    setActionShow(show)
+  }, [])
+
+  const closeActions = useCallback(() => setActionShow(null), [])
+
+  const handleResume = useCallback(
+    (show: ShowWithUserData) => {
+      resumeShow(show.id)
+    },
+    [resumeShow]
+  )
+
+  const handleRefresh = useCallback(() => {
     refetch()
-  }, [refetch])
+    refetchStopped()
+  }, [refetch, refetchStopped])
 
   const renderGridItem = useCallback(
     ({ item }: { item: ShowWithUserData }) => (
-      <ShowCard show={item} onMarkWatched={handleMarkWatched} />
+      <ShowCard show={item} onMarkWatched={handleMarkWatched} onLongPress={handleLongPress} />
     ),
-    [handleMarkWatched]
+    [handleMarkWatched, handleLongPress]
   )
 
   const renderListItem = useCallback(
     ({ item }: { item: ShowWithUserData }) => (
-      <ShowListItem show={item} onMarkWatched={handleMarkWatched} />
+      <ShowListItem
+        show={item}
+        onMarkWatched={handleMarkWatched}
+        onLongPress={handleLongPress}
+        onResume={handleResume}
+      />
     ),
-    [handleMarkWatched]
+    [handleMarkWatched, handleLongPress, handleResume]
   )
 
   const keyExtractor = useCallback((item: ShowWithUserData) => item.id, [])
@@ -313,7 +354,7 @@ export default function AllShowsScreen() {
 
   // ── Loading ──
 
-  if (isLoading) {
+  if (isLoading || stoppedLoading) {
     return (
       <View style={[styles.container, styles.centered, { paddingTop: insets.top }]}>
         <ActivityIndicator size="large" color={colors.primary} />
@@ -382,14 +423,16 @@ export default function AllShowsScreen() {
         ListEmptyComponent={renderEmptyState}
         refreshControl={
           <RefreshControl
-            refreshing={isRefetching}
-            onRefresh={refetch}
+            refreshing={isRefetching || stoppedRefetching}
+            onRefresh={handleRefresh}
             tintColor={colors.primary}
             colors={[colors.primary]}
           />
         }
         showsVerticalScrollIndicator={false}
       />
+
+      <ShowActionsSheet show={actionShow} onClose={closeActions} />
     </View>
   )
 }

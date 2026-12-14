@@ -12,6 +12,7 @@ import { Swipeable } from 'react-native-gesture-handler'
 import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
 import { hapticLight } from '@/utils/haptics'
+import { formatStoppedDate } from '@/utils'
 import { getImageUrl, isHaventWatched } from '@/lib/queries/shows'
 import ProgressBar from './ProgressBar'
 import { typography, borderRadius, spacing } from '@/theme'
@@ -21,10 +22,18 @@ import type { ShowWithUserData } from '@/lib/queries/shows'
 interface ShowListItemProps {
   show: ShowWithUserData
   onMarkWatched: (showId: string) => void
+  onLongPress?: (show: ShowWithUserData) => void
+  onResume?: (show: ShowWithUserData) => void
   isNewSeason?: boolean
 }
 
-const ShowListItem = memo(function ShowListItem({ show, onMarkWatched, isNewSeason = false }: ShowListItemProps) {
+const ShowListItem = memo(function ShowListItem({
+  show,
+  onMarkWatched,
+  onLongPress,
+  onResume,
+  isNewSeason = false,
+}: ShowListItemProps) {
   const { colors } = useTheme()
   const swipeableRef = useRef<Swipeable>(null)
 
@@ -33,12 +42,19 @@ const ShowListItem = memo(function ShowListItem({ show, onMarkWatched, isNewSeas
     router.push(`/show/${show.id}`)
   }, [show.id])
 
+  const handleLongPress = useCallback(() => {
+    if (!onLongPress) return
+    hapticLight()
+    onLongPress(show)
+  }, [onLongPress, show])
+
   const posterUrl = getImageUrl(show.poster_path, 'w92')
   const totalEps = show.total_episodes
   const seenEps = show.episodes_seen
 
   const showHaventWatched = isHaventWatched(show)
   const showNewSeason = isNewSeason
+  const isStopped = !!show.stopped_at
 
   const allCaughtUp = totalEps !== null && totalEps > 0 && seenEps >= totalEps
 
@@ -71,6 +87,28 @@ const ShowListItem = memo(function ShowListItem({ show, onMarkWatched, isNewSeas
   thumbnail: {
     width: '100%',
     height: '100%',
+  },
+  thumbnailStopped: {
+    opacity: 0.55,
+  },
+  stoppedLabel: {
+    fontSize: typography.bodyXs.fontSize,
+    marginBottom: spacing.unit,
+  },
+  resumePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    height: 28,
+    borderRadius: borderRadius.full,
+    backgroundColor: colors.primary,
+  },
+  resumePillText: {
+    fontFamily: 'Inter',
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.onPrimary,
   },
   thumbnailPlaceholder: {
     width: '100%',
@@ -172,13 +210,18 @@ const ShowListItem = memo(function ShowListItem({ show, onMarkWatched, isNewSeas
       overshootRight={false}
       rightThreshold={40}
     >
-      <Pressable style={styles.container} onPress={handlePress}>
+      <Pressable
+        style={styles.container}
+        onPress={handlePress}
+        onLongPress={onLongPress ? handleLongPress : undefined}
+        delayLongPress={350}
+      >
         {/* Thumbnail */}
         <View style={styles.thumbnailContainer}>
           {posterUrl ? (
             <Image
               source={{ uri: posterUrl }}
-              style={styles.thumbnail}
+              style={[styles.thumbnail, isStopped && styles.thumbnailStopped]}
               contentFit="cover"
               cachePolicy="memory-disk"
               transition={200}
@@ -196,7 +239,14 @@ const ShowListItem = memo(function ShowListItem({ show, onMarkWatched, isNewSeas
             {show.name}
           </Text>
 
-          {lastEpisodeLabel ? (
+          {isStopped ? (
+            <Text
+              style={[styles.stoppedLabel, { color: colors.statusStopped }]}
+              numberOfLines={1}
+            >
+              {show.stopped_at ? `Stopped ${formatStoppedDate(show.stopped_at)}` : 'Stopped'}
+            </Text>
+          ) : lastEpisodeLabel ? (
             <Text style={styles.episodeInfo} numberOfLines={1}>
               {lastEpisodeLabel}
             </Text>
@@ -226,19 +276,36 @@ const ShowListItem = memo(function ShowListItem({ show, onMarkWatched, isNewSeas
 
         {/* Right actions */}
         <View style={styles.rightActions}>
-          {showNewSeason && (
-            <View style={{ backgroundColor: colors.primaryContainer, borderRadius: 8, paddingHorizontal: 5, paddingVertical: 2, flexDirection: 'row', alignItems: 'center', gap: 2 }}>
-              <Ionicons name="sparkles" size={14} color={colors.onPrimaryContainer} />
-            </View>
-          )}
-          {!showNewSeason && showHaventWatched && !isComplete && !isUpToDate && (
-            <Ionicons name="time-outline" size={20} color={colors.tertiary} />
-          )}
-          {isComplete && (
-            <Ionicons name="checkmark-circle" size={20} color={colors.statusFinished} />
-          )}
-          {isUpToDate && (
-            <Ionicons name="checkmark-circle" size={20} color={colors.statusUpToDate} />
+          {isStopped ? (
+            <Pressable
+              onPress={() => {
+                hapticLight()
+                onResume?.(show)
+              }}
+              style={styles.resumePill}
+              accessibilityRole="button"
+              accessibilityLabel={`Resume ${show.name}`}
+            >
+              <Ionicons name="play" size={11} color={colors.onPrimary} />
+              <Text style={styles.resumePillText}>Resume</Text>
+            </Pressable>
+          ) : (
+            <>
+              {showNewSeason && (
+                <View style={{ backgroundColor: colors.primaryContainer, borderRadius: 8, paddingHorizontal: 5, paddingVertical: 2, flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                  <Ionicons name="sparkles" size={14} color={colors.onPrimaryContainer} />
+                </View>
+              )}
+              {!showNewSeason && showHaventWatched && !isComplete && !isUpToDate && (
+                <Ionicons name="time-outline" size={20} color={colors.tertiary} />
+              )}
+              {isComplete && (
+                <Ionicons name="checkmark-circle" size={20} color={colors.statusFinished} />
+              )}
+              {isUpToDate && (
+                <Ionicons name="checkmark-circle" size={20} color={colors.statusUpToDate} />
+              )}
+            </>
           )}
         </View>
       </Pressable>
