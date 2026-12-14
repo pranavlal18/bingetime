@@ -642,9 +642,9 @@ export default function ProfileScreen() {
     return paths.slice(0, 3)
   }, [libraryShows, movies])
 
-  const bellUnreadCount =
-    (friendships ?? []).filter((f) => f.direction === 'incoming').length +
-    (inbox ?? []).filter((r) => !r.seen_at).length +
+  // Unread count for the profile message icon — only chats (DMs + Clubs),
+  // like Instagram. Friend requests & recommendations live in the Friends tab.
+  const messageUnreadCount =
     chatThreads.reduce((sum, t) => sum + (t.unread_count || 0), 0)
 
   const isLoading_ = statsLoading || showsLoading || moviesLoading || authLoading
@@ -927,11 +927,11 @@ export default function ProfileScreen() {
           <Pressable
             onPress={() => {
               hapticLight()
-              router.push('/friends/inbox' as any)
+              router.push('/chats' as any)
             }}
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel="Notifications inbox"
+            accessibilityLabel="Messages"
             style={{
               position: 'absolute',
               top: insets.top + 14,
@@ -946,8 +946,8 @@ export default function ProfileScreen() {
               alignItems: 'center',
             }}
           >
-            <Ionicons name="notifications-outline" size={21} color="#ffffff" />
-            {bellUnreadCount > 0 && (
+            <Ionicons name="chatbubble-outline" size={21} color="#ffffff" />
+            {messageUnreadCount > 0 && (
               <View
                 style={{
                   position: 'absolute',
