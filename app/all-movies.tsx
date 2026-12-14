@@ -15,7 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { router, Stack } from 'expo-router'
 import { hapticLight } from '@/utils/haptics'
-import { useMovies, useToggleMovieWatched } from '@/lib/queries/movies'
+import { useMovies } from '@/lib/queries/movies'
 import { useAppStore, selectWallpaperActive } from '@/stores/appStore'
 import { typography, spacing, borderRadius } from '@/theme'
 import { useTheme } from '@/contexts/ThemeContext'
@@ -50,7 +50,6 @@ export default function AllMoviesScreen() {
   const setViewMode = useAppStore((s) => s.setMoviesViewMode)
 
   const { data: movies, isLoading, isRefetching, refetch } = useMovies()
-  const toggleWatched = useToggleMovieWatched()
 
   const [activeFilter, setActiveFilter] = useState<MovieFilter>('all')
 
@@ -245,25 +244,16 @@ export default function AllMoviesScreen() {
     setViewMode(isGrid ? 'thumbnail-list' : 'poster-grid')
   }, [isGrid, setViewMode])
 
-  const handleToggleWatched = useCallback(
-    (movieId: string) => {
-      toggleWatched.mutate(movieId)
-    },
-    [toggleWatched]
-  )
-
+  // All Movies only browses: marking watched lives on the movie detail page,
+  // so no swipe action is wired here (the old swipe read as clutter).
   const renderGridItem = useCallback(
-    ({ item }: { item: MovieWithUserData }) => (
-      <MovieCard movie={item} onMarkWatched={handleToggleWatched} />
-    ),
-    [handleToggleWatched]
+    ({ item }: { item: MovieWithUserData }) => <MovieCard movie={item} />,
+    []
   )
 
   const renderListItem = useCallback(
-    ({ item }: { item: MovieWithUserData }) => (
-      <MovieListItem movie={item} onMarkWatched={handleToggleWatched} />
-    ),
-    [handleToggleWatched]
+    ({ item }: { item: MovieWithUserData }) => <MovieListItem movie={item} />,
+    []
   )
 
   const keyExtractor = useCallback((item: MovieWithUserData) => item.id, [])

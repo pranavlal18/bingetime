@@ -14,7 +14,8 @@ import type { MovieWithUserData } from '@/lib/queries/movies'
 
 interface MovieListItemProps {
   movie: MovieWithUserData
-  onMarkWatched: (movieId: string) => void
+  /** Pass to enable swipe-to-watch; omitted on surfaces that only browse. */
+  onMarkWatched?: (movieId: string) => void
 }
 
 const MovieListItem = memo(function MovieListItem({
@@ -105,7 +106,7 @@ const MovieListItem = memo(function MovieListItem({
   const year = movie.release_date ? movie.release_date.slice(0, 4) : null
 
   const renderRightActions = () => {
-    if (movie.watched) return null
+    if (movie.watched || !onMarkWatched) return null
     return (
       <Pressable
         style={styles.swipeAction}
@@ -120,54 +121,62 @@ const MovieListItem = memo(function MovieListItem({
     )
   }
 
+  const row = (
+    <Pressable style={styles.container} onPress={handlePress}>
+      {/* Thumbnail */}
+      <View style={styles.thumbnailContainer}>
+        {posterUrl ? (
+          <Image
+            source={{ uri: posterUrl }}
+            style={styles.thumbnail}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={200}
+          />
+        ) : (
+          <View style={styles.thumbnailPlaceholder}>
+            <Ionicons name="film-outline" size={20} color={colors.outlineVariant} />
+          </View>
+        )}
+      </View>
+
+      {/* Info */}
+      <View style={styles.info}>
+        <Text style={styles.title} numberOfLines={1}>
+          {movie.title}
+        </Text>
+
+        {year ? (
+          <Text style={styles.yearText}>{year}</Text>
+        ) : null}
+
+      </View>
+
+      {/* Right actions */}
+      <View style={styles.rightActions}>
+        {movie.watched && (
+          <Ionicons
+            name="checkmark-circle"
+            size={20}
+            color={colors.success}
+          />
+        )}
+      </View>
+    </Pressable>
+  )
+
+  // No handler (All Movies browses only) or already watched → plain row,
+  // no Swipeable gesture registered at all.
+  if (!onMarkWatched || movie.watched) return row
+
   return (
     <Swipeable
       ref={swipeableRef}
-      renderRightActions={movie.watched ? undefined : renderRightActions}
+      renderRightActions={renderRightActions}
       overshootRight={false}
       rightThreshold={40}
     >
-      <Pressable style={styles.container} onPress={handlePress}>
-        {/* Thumbnail */}
-        <View style={styles.thumbnailContainer}>
-          {posterUrl ? (
-            <Image
-              source={{ uri: posterUrl }}
-              style={styles.thumbnail}
-              contentFit="cover"
-              cachePolicy="memory-disk"
-              transition={200}
-            />
-          ) : (
-            <View style={styles.thumbnailPlaceholder}>
-              <Ionicons name="film-outline" size={20} color={colors.outlineVariant} />
-            </View>
-          )}
-        </View>
-
-        {/* Info */}
-        <View style={styles.info}>
-          <Text style={styles.title} numberOfLines={1}>
-            {movie.title}
-          </Text>
-
-          {year ? (
-            <Text style={styles.yearText}>{year}</Text>
-          ) : null}
-
-        </View>
-
-        {/* Right actions */}
-        <View style={styles.rightActions}>
-          {movie.watched && (
-            <Ionicons
-              name="checkmark-circle"
-              size={20}
-              color={colors.success}
-            />
-          )}
-        </View>
-      </Pressable>
+      {row}
     </Swipeable>
   )
 })

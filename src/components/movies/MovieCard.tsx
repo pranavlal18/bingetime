@@ -1,9 +1,8 @@
-// ─── MovieCard — poster image + title + year + swipe-to-watch ───
+// ─── MovieCard — poster image + title + year ───
 
-import { useRef, memo, useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { View, Text, StyleSheet, Dimensions, Pressable } from 'react-native'
 import { Image } from 'expo-image'
-import { Swipeable } from 'react-native-gesture-handler'
 import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
 import { useQueryClient } from '@tanstack/react-query'
@@ -11,7 +10,7 @@ import { hapticLight } from '@/utils/haptics'
 import { getImageUrl } from '@/lib/queries/movies'
 import { prefetchTitleDetails } from '@/lib/queries/prefetch'
 
-import { typography, borderRadius, spacing } from '@/theme'
+import { typography, spacing } from '@/theme'
 import { useTheme } from '@/contexts/ThemeContext'
 import type { MovieWithUserData } from '@/lib/queries/movies'
 
@@ -21,11 +20,9 @@ const POSTER_ASPECT = 2 / 3
 
 interface MovieCardProps {
   movie: MovieWithUserData
-  onMarkWatched: (movieId: string) => void
 }
 
-const MovieCard = memo(function MovieCard({ movie, onMarkWatched }: MovieCardProps) {
-  const swipeableRef = useRef<Swipeable>(null)
+const MovieCard = memo(function MovieCard({ movie }: MovieCardProps) {
   const { colors } = useTheme()
   const queryClient = useQueryClient()
   const styles = useMemo(() => StyleSheet.create({
@@ -88,20 +85,6 @@ const MovieCard = memo(function MovieCard({ movie, onMarkWatched }: MovieCardPro
     marginTop: spacing.unit,
     fontWeight: '500',
   },
-  swipeAction: {
-    backgroundColor: colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-    width: 72,
-    borderRadius: borderRadius.lg,
-    marginLeft: 8,
-  },
-  swipeLabel: {
-    color: colors.onPrimary,
-    fontSize: typography.bodyXs.fontSize,
-    fontWeight: '600',
-    marginTop: spacing.unit,
-  },
 }), [colors])
 
   const handlePress = useCallback(() => {
@@ -148,42 +131,19 @@ const MovieCard = memo(function MovieCard({ movie, onMarkWatched }: MovieCardPro
     </>
   )
 
-  const renderRightActions = () => {
-    if (movie.watched) return null
-    return (
-      <Pressable
-        style={styles.swipeAction}
-        onPress={() => {
-          onMarkWatched(movie.id)
-          swipeableRef.current?.close()
-        }}
-      >
-        <Ionicons name="checkmark" size={28} color={colors.onPrimary} />
-        <Text style={styles.swipeLabel}>Watch</Text>
-      </Pressable>
-    )
-  }
-
   return (
-    <Swipeable
-      ref={swipeableRef}
-      renderRightActions={movie.watched ? undefined : renderRightActions}
-      overshootRight={false}
-      rightThreshold={40}
-    >
-      <Pressable style={styles.card} onPress={handlePress}>
-        {/* Poster */}
-        <View style={styles.posterContainer}>
-          {posterContent}
-        </View>
+    <Pressable style={styles.card} onPress={handlePress}>
+      {/* Poster */}
+      <View style={styles.posterContainer}>
+        {posterContent}
+      </View>
 
-        {/* Title */}
-        <Text style={styles.title} numberOfLines={2}>
-          {movie.title}
-        </Text>
+      {/* Title */}
+      <Text style={styles.title} numberOfLines={2}>
+        {movie.title}
+      </Text>
 
-      </Pressable>
-    </Swipeable>
+    </Pressable>
   )
 })
 
