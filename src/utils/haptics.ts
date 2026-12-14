@@ -23,3 +23,9 @@ export function hapticSuccess() {
   if (!useAppStore.getState().hapticsEnabled) return
   void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
 }
+
+/** Error notification — failed actions like update apply failure */
+export function hapticError() {
+  if (!useAppStore.getState().hapticsEnabled) return
+  void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error)
+}

@@ -46,7 +46,7 @@ import {
   cancelAllReminders,
   getPermissionStatus,
 } from '@/utils/notifications'
-import { hapticLight } from '@/utils/haptics'
+import { hapticLight, hapticSuccess, hapticError } from '@/utils/haptics'
 
 // ── Moved from profile/index.tsx (verbatim behavior) ──
 
@@ -273,6 +273,22 @@ export default function SettingsPage() {
   const { animatedPaddingStyle, onLayout } = useKeyboardOverlap(true)
   // TEMP-OTA-DIAG: live expo-updates state for OTA delivery diagnosis (remove after solved)
   const updatesState = Updates.useUpdates()
+
+  // Manual OTA apply — bypasses flaky automatic cold-start apply on some devices
+  const applyUpdate = useCallback(async () => {
+    if (!updatesState.isUpdatePending) return
+    hapticLight()
+    try {
+      Toast.show({ type: 'info', text1: 'Applying update…', text2: 'App will reload' })
+      await Updates.reloadAsync()
+      // If reloadAsync returns, the update failed to apply
+      Toast.show({ type: 'error', text1: 'Update apply failed', text2: 'Fell back to embedded bundle' })
+      hapticError()
+    } catch (err: any) {
+      Toast.show({ type: 'error', text1: 'Update apply error', text2: err?.message?.slice(0, 80) ?? 'Unknown error' })
+      hapticError()
+    }
+  }, [updatesState.isUpdatePending])
 
   // Store bindings — view modes share fields with the pages' grid/list icons
   const notificationsEnabled = useAppStore((s) => s.notificationsEnabled)
@@ -1081,6 +1097,15 @@ export default function SettingsPage() {
           <Text style={styles.footerVersion}>
             {updatesState.isChecking ? 'ota: checking… ' : ''}avail:{String(updatesState.isUpdateAvailable)} pend:{String(updatesState.isUpdatePending)}
           </Text>
+          {updatesState.isUpdatePending && (
+            <Pressable
+              style={[{ marginTop: 8, paddingVertical: 6, paddingHorizontal: 12, backgroundColor: '#d0bcff', borderRadius: 8 }, styles.footerVersion]}
+              onPress={applyUpdate}
+              hitSlop={8}
+            >
+              <Text style={{ color: '#15121b', fontWeight: '600', fontSize: 12 }}>Apply Update Now</Text>
+            </Pressable>
+          )}
           {updatesState.checkError ? (
             <Text style={styles.footerVersion}>checkErr: {updatesState.checkError.message.slice(0, 90)}</Text>
           ) : null}

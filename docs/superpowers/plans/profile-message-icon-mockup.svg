@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="748" height="562" viewBox="-44 -6 748 562">
+  <defs>
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap');
+    </style>
+  </defs>
+  <rect x="-44" y="-6" width="748" height="562" fill="#15121b" />
+  <g id="text_1">
+  </g>
+  <g id="rect_2">
+    <rect x="40" y="80" width="300" height="160" rx="20" fill="#211d2b" stroke="#3a3348" stroke-width="2" />
+  </g>
+  <g id="text_3">
+  </g>
+  <g id="circle_4">
+    <circle cx="150" cy="145" r="22" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.16)" stroke-width="1" />
+  </g>
+  <g id="text_5">
+  </g>
+  <g id="circle_6">
+    <circle cx="230" cy="110" r="10" fill="#c4b5fd" stroke="#333333" stroke-width="1.5" />
+  </g>
+  <g id="text_7">
+  </g>
+  <g id="text_8">
+  </g>
+  <g id="rect_9">
+    <rect x="380" y="80" width="300" height="160" rx="20" fill="#211d2b" stroke="#3a3348" stroke-width="2" />
+  </g>
+  <g id="text_10">
+  </g>
+  <g id="circle_11">
+    <circle cx="490" cy="145" r="22" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.16)" stroke-width="1" />
+  </g>
+  <g id="text_12">
+  </g>
+  <g id="circle_13">
+    <circle cx="570" cy="110" r="10" fill="#c4b5fd" stroke="#333333" stroke-width="1.5" />
+  </g>
+  <g id="text_14">
+  </g>
+  <g id="text_15">
+  </g>
+  <g id="text_16">
+  </g>
+  <g id="rect_17">
+    <rect x="40" y="320" width="200" height="140" rx="12" fill="#211d2b" stroke="#3a3348" stroke-width="1" />
+  </g>
+  <g id="text_18">
+  </g>
+  <g id="circle_19">
+    <circle cx="170" cy="345" r="10" fill="#d0bcff" stroke="#333333" stroke-width="1.5" />
+  </g>
+  <g id="text_20">
+  </g>
+  <g id="text_21">
+  </g>
+  <g id="rect_22">
+    <rect x="260" y="320" width="200" height="140" rx="12" fill="#211d2b" stroke="#3a3348" stroke-width="1" />
+  </g>
+  <g id="text_23">
+  </g>
+  <g id="circle_24">
+    <circle cx="390" cy="345" r="10" fill="#d0bcff" stroke="#333333" stroke-width="1.5" />
+  </g>
+  <g id="text_25">
+  </g>
+  <g id="text_26">
+  </g>
+  <g id="rect_27">
+    <rect x="480" y="320" width="200" height="140" rx="12" fill="#211d2b" stroke="#3a3348" stroke-width="1" />
+  </g>
+  <g id="text_28">
+  </g>
+  <g id="text_29">
+  </g>
+  <g id="text_30">
+  </g>
+  <g id="text_31">
+  </g>
+  <g id="text_32">
+  </g>
+  <text x="40" y="30" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="20" font-weight="normal" fill="#d0bcff"><tspan font-weight="bold">Profile header — before → after</tspan></text>
+  <text x="70" y="90" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="15" font-weight="normal" fill="#9a91a8">BEFORE (current)</text>
+  <text x="150" y="145" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="20" font-weight="normal" fill="#ffffff">🔔</text>
+  <text x="230" y="110" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="11" font-weight="bold" fill="#1a1523">3</text>
+  <text x="70" y="200" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="12" font-weight="normal" fill="#7a7188">opens → /friends/inbox
+(Recommendations)</text>
+  <text x="410" y="90" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="15" font-weight="normal" fill="#9a91a8">AFTER (Option A)</text>
+  <text x="490" y="145" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="20" font-weight="normal" fill="#ffffff">💬</text>
+  <text x="570" y="110" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="11" font-weight="bold" fill="#1a1523">7</text>
+  <text x="410" y="200" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="12" font-weight="normal" fill="#7a7188">opens → /chats
+(Messages)</text>
+  <text x="40" y="280" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="16" font-weight="normal" fill="#d0bcff"><tspan font-weight="bold">Friends screen — unchanged (already has both)</tspan></text>
+  <text x="90" y="350" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="26" font-weight="normal" fill="#333333">📬</text>
+  <text x="170" y="345" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="10" font-weight="bold" fill="#1a1523">2</text>
+  <text x="50" y="390" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="12" font-weight="normal" fill="#f5f0ff">Inbox
+Picks
+(recs from friends)</text>
+  <text x="310" y="350" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="26" font-weight="normal" fill="#333333">💬</text>
+  <text x="390" y="345" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="10" font-weight="bold" fill="#1a1523">7</text>
+  <text x="270" y="390" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="12" font-weight="normal" fill="#f5f0ff">Chats
+DMs &amp; Clubs</text>
+  <text x="530" y="350" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="26" font-weight="normal" fill="#333333">📋</text>
+  <text x="580" y="345" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="12" font-weight="bold" fill="#d0bcff">3</text>
+  <text x="490" y="390" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="12" font-weight="normal" fill="#f5f0ff">Lists
+Watchlists</text>
+  <text x="40" y="490" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="16" font-weight="normal" fill="#d0bcff"><tspan font-weight="bold">Badge logic</tspan></text>
+  <text x="40" y="520" text-anchor="middle" dominant-baseline="middle" font-family="Inter" font-size="13" font-weight="normal" fill="#9a91a8">Profile message badge = Σ unread_count from chatThreads (all DMs + Clubs)
+Friends screen badges = each quick-link uses its own unread source</text>
+</svg>
