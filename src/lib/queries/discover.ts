@@ -344,6 +344,12 @@ export function useRemoveFromLibrary() {
       queryClient.invalidateQueries({ queryKey: ['profile'] })
       // Refresh stats (tab counts, remaining, watch time, etc.)
       queryClient.invalidateQueries({ queryKey: ['stats'] })
+
+      // Upcoming filters on is_watchlist and holds a 24h staleTime — drop a
+      // removed show right away instead of leaving it there for a day.
+      if (item.mediaType === 'tv' && user) {
+        queryClient.invalidateQueries({ queryKey: upcomingKeys.list(user.id) })
+      }
     },
     onError: (error) => {
       if (__DEV__) console.error('❌ [useRemoveFromLibrary] Error:', error.message)
