@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { getImageUrl, getShowBasicDetails } from '@/lib/tmdb'
 import { useAuth } from '@/contexts/AuthContext'
 import { showKeys, episodeKeys, profileKeys } from './keys'
+import { fetchAllPages } from '@/lib/paginate'
 import { upcomingKeys } from './upcoming'
 import { type ShowWithUserData, type NextAirEpisode, type Show } from '@/types'
 import Toast from 'react-native-toast-message'
@@ -103,25 +104,38 @@ async function fetchShows(userId: string): Promise<ShowWithUserData[]> {
   // ./discover), so the read has to honour that flag or removals never stick —
   // this matches fetchMovies. The old “no filter” rule existed because the TV
   // Time import skipped the flag; migrations 00004 / 0012 backfilled every row.
-  const showsPromise = supabase
-    .from('user_shows')
-    .select(LIBRARY_SELECT)
-    .eq('user_id', userId)
-    .eq('is_watchlist', true)
-    .is('stopped_at', null)
+  //
+  // Both queries paginate: PostgREST truncates at db-max-rows (1000) silently
+  // (see src/lib/paginate.ts). Truncating the watched-episode rows below is
+  // not just a display bug — the drift correction computes episodes_seen from
+  // that map, so a partial read would PERSIST a lower progress count.
+  const [data, watchedEps] = await Promise.all([
+    fetchAllPages(
+      (from, to) =>
+        supabase
+          .from('user_shows')
+          .select(LIBRARY_SELECT)
+          .eq('user_id', userId)
+          .eq('is_watchlist', true)
+          .is('stopped_at', null)
+          .order('show_id', { ascending: true }) // stable paging
+          .range(from, to),
+      'fetchShows'
+    ),
+    fetchAllPages(
+      (from, to) =>
+        supabase
+          .from('user_episodes')
+          .select('show_id')
+          .eq('watched', true)
+          .eq('user_id', userId)
+          .order('id', { ascending: true }) // stable paging (uuid PK)
+          .range(from, to),
+      'fetchShows watched'
+    ),
+  ])
 
-  const watchedPromise = supabase
-    .from('user_episodes')
-    .select('show_id')
-    .eq('watched', true)
-    .eq('user_id', userId)
-
-  const [{ data, error }, { data: watchedEps }] = await Promise.all([showsPromise, watchedPromise])
-
-  if (__DEV__) console.log('🔍 [fetchShows] Query result:', { dataLength: data?.length, error: error?.message })
-
-  if (error) throw new Error(`Failed to fetch shows: ${error.message}`)
-  if (!data) return []
+  if (__DEV__) console.log('🔍 [fetchShows] Query result:', { dataLength: data.length, watchedLength: watchedEps.length })
 
   let result = data.map(mapUserShowRow)
 
@@ -189,15 +203,18 @@ export function useShows() {
 // stopped_at is what keeps them reachable (and lets you resume) here.
 
 async function fetchStoppedShows(userId: string): Promise<ShowWithUserData[]> {
-  const { data, error } = await supabase
-    .from('user_shows')
-    .select(LIBRARY_SELECT)
-    .eq('user_id', userId)
-    .not('stopped_at', 'is', null)
-    .order('stopped_at', { ascending: false })
-
-  if (error) throw new Error(`Failed to fetch stopped shows: ${error.message}`)
-  if (!data) return []
+  const data = await fetchAllPages(
+    (from, to) =>
+      supabase
+        .from('user_shows')
+        .select(LIBRARY_SELECT)
+        .eq('user_id', userId)
+        .not('stopped_at', 'is', null)
+        .order('stopped_at', { ascending: false })
+        .order('show_id', { ascending: true }) // tiebreak → deterministic pages
+        .range(from, to),
+    'fetchStoppedShows'
+  )
 
   return data.map(mapUserShowRow)
 }
@@ -373,6 +390,9 @@ async function fetchContinueWatching(userId: string): Promise<ShowWithUserData[]
     .select('*, user_shows!inner(*)')
     .eq('user_shows.user_id', userId)
     .not('user_shows.last_watched_episode_data', 'is', null)
+    // Filter in the DB (was client-side below): a stopped or removed show
+    // would otherwise occupy one of the 10 limit slots before being dropped.
+    .eq('user_shows.is_watchlist', true)
     .order('name', { ascending: true })
     .limit(10)
 
@@ -387,15 +407,24 @@ async function fetchContinueWatching(userId: string): Promise<ShowWithUserData[]
   // Batch sync episodes_seen — Math.max protects imported data
   const showIds = result.map((s) => s.id)
   if (showIds.length > 0) {
-    const { data: watchedEps } = await supabase
-      .from('user_episodes')
-      .select('show_id')
-      .eq('watched', true)
-      .eq('user_id', userId)
-      .in('show_id', showIds)
+    // Paginated: 10 long-running shows can exceed 1000 watched episodes, and a
+    // truncated map would PERSIST an understated episodes_seen (same class of
+    // bug as fetchShows). See src/lib/paginate.ts.
+    const watchedEps = await fetchAllPages(
+      (from, to) =>
+        supabase
+          .from('user_episodes')
+          .select('show_id')
+          .eq('watched', true)
+          .eq('user_id', userId)
+          .in('show_id', showIds)
+          .order('id', { ascending: true }) // stable paging
+          .range(from, to),
+      'fetchContinueWatching episodes'
+    )
 
     const counts = new Map<string, number>()
-    for (const row of watchedEps ?? []) {
+    for (const row of watchedEps) {
       counts.set(row.show_id, (counts.get(row.show_id) ?? 0) + 1)
     }
 

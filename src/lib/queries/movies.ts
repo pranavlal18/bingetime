@@ -7,6 +7,7 @@ import { getImageUrl, getMovieDetails, searchMovie } from '@/lib/tmdb'
 import { useAuth } from '@/contexts/AuthContext'
 import type { Movie, UserMovie, WatchMedium } from '@/types'
 import { movieKeys, wrappedKeys } from './keys'
+import { fetchAllPages } from '@/lib/paginate'
 import Toast from 'react-native-toast-message'
 
 // ── Types for joined query result ──
@@ -65,9 +66,14 @@ function sortMovies(movies: MovieWithUserData[]): MovieWithUserData[] {
 // ── Fetch all movies (with user data join) ──
 
 async function fetchMovies(userId: string): Promise<MovieWithUserData[]> {
-  const { data, error } = await supabase
-    .from('movies')
-    .select(`
+  // Paginated: PostgREST caps a response at db-max-rows (1000) without an
+  // error, so an unpaginated select truncated big libraries — a 1043-movie
+  // watchlist came back as exactly 1000 rows and every count disagreed with
+  // the DB. See src/lib/paginate.ts.
+  const data = await fetchAllPages((from, to) =>
+    supabase
+      .from('movies')
+      .select(`
       id,
       tmdb_id,
       title,
@@ -77,14 +83,16 @@ async function fetchMovies(userId: string): Promise<MovieWithUserData[]> {
       genres,
       user_movies!inner(*)
     `)
-    .eq('user_movies.user_id', userId)
-    // Filter at the DB — was client-side .filter(is_watchlist) after fetching
-    .eq('user_movies.is_watchlist', true)
+      .eq('user_movies.user_id', userId)
+      // Filter at the DB — was client-side .filter(is_watchlist) after fetching
+      .eq('user_movies.is_watchlist', true)
+      // Stable sort for paging; display order comes from sortMovies below
+      .order('id', { ascending: true })
+      .range(from, to),
+    'fetchMovies'
+  )
 
-  if (__DEV__) console.log('🔍 [fetchMovies] Query result:', { dataLength: data?.length, error: error?.message })
-
-  if (error) throw new Error(`Failed to fetch movies: ${error.message}`)
-  if (!data) return []
+  if (__DEV__) console.log('🔍 [fetchMovies] Query result:', { dataLength: data.length })
 
   return sortMovies(data.map(mapRow))
 }
@@ -756,15 +764,18 @@ export function useUpcomingMovies() {
 // ── Fetch favorite movies ──
 
 async function fetchFavoriteMovies(userId: string): Promise<FavoriteMovie[]> {
-  const { data, error } = await supabase
-    .from('user_movies')
-    .select('watched, favorited_at, movies(*)')
-    .eq('user_id', userId)
-    .eq('is_favorited', true)
-    .order('favorited_at', { ascending: false })
-
-  if (error) throw new Error(error.message)
-  if (!data) return []
+  const data = await fetchAllPages(
+    (from, to) =>
+      supabase
+        .from('user_movies')
+        .select('watched, favorited_at, movies(*)')
+        .eq('user_id', userId)
+        .eq('is_favorited', true)
+        .order('favorited_at', { ascending: false })
+        .order('movie_id', { ascending: true }) // tiebreak → deterministic pages
+        .range(from, to),
+    'fetchFavoriteMovies'
+  )
 
   return data.map((row: any) => {
     const movie = row.movies

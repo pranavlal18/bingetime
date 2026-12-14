@@ -11,6 +11,7 @@ import {
 } from '@/lib/tmdb'
 import { useAuth } from '@/contexts/AuthContext'
 import { wrappedKeys } from './keys'
+import { fetchAllPages } from '@/lib/paginate'
 
 // ── Types — mirror the get_wrapped_stats JSON contract field-for-field ──
 
@@ -143,17 +144,26 @@ async function fetchTopMoviesForYear(
   startIso: string,
   endIso: string,
 ): Promise<WrappedTopMovie[]> {
-  const { data, error } = await supabase
-    .from('user_movies')
-    .select('movie_id, watched_at, movies!inner(id, tmdb_id, title, poster_path, runtime)')
-    .eq('user_id', userId)
-    .eq('watched', true)
-    .eq('is_watchlist', true)
-    .not('movies.tmdb_id', 'is', null)
-    .gte('watched_at', startIso)
-    .lt('watched_at', endIso)
-
-  if (error || !data) return []
+  let data: any[]
+  try {
+    data = await fetchAllPages(
+      (from, to) =>
+        supabase
+          .from('user_movies')
+          .select('movie_id, watched_at, movies!inner(id, tmdb_id, title, poster_path, runtime)')
+          .eq('user_id', userId)
+          .eq('watched', true)
+          .eq('is_watchlist', true)
+          .not('movies.tmdb_id', 'is', null)
+          .gte('watched_at', startIso)
+          .lt('watched_at', endIso)
+          .order('movie_id', { ascending: true }) // stable paging
+          .range(from, to),
+      'wrapped top movies'
+    )
+  } catch {
+    return []
+  }
 
   return data
     .map((row: any) => {
@@ -176,27 +186,24 @@ async function fetchAllWatchedEpisodesInYear(
   userId: string,
   startIso: string,
   endIso: string,
-) {
-  const PAGE = 1000
-  const all: any[] = []
-  let from = 0
-  while (true) {
-    const { data, error } = await supabase
-      .from('user_episodes')
-      .select('watched_at, show_id, shows!inner(id, tmdb_id, average_runtime, genres)')
-      .eq('user_id', userId)
-      .eq('watched', true)
-      .not('shows.tmdb_id', 'is', null)
-      .gte('watched_at', startIso)
-      .lt('watched_at', endIso)
-      .range(from, from + PAGE - 1)
-
-    if (error || !data || data.length === 0) break
-    all.push(...data)
-    if (data.length < PAGE) break
-    from += PAGE
-  }
-  return all
+): Promise<any[]> {
+  // Shared paginator (src/lib/paginate.ts). The old inline loop paged an
+  // UNORDERED query, so rows could repeat or vanish between pages; the uuid PK
+  // makes the pages deterministic.
+  return fetchAllPages(
+    (from, to) =>
+      supabase
+        .from('user_episodes')
+        .select('watched_at, show_id, shows!inner(id, tmdb_id, average_runtime, genres)')
+        .eq('user_id', userId)
+        .eq('watched', true)
+        .not('shows.tmdb_id', 'is', null)
+        .gte('watched_at', startIso)
+        .lt('watched_at', endIso)
+        .order('id', { ascending: true }) // stable paging
+        .range(from, to),
+    'wrapped year episodes'
+  )
 }
 
 async function enrichGenresFromTmdb(
@@ -207,25 +214,46 @@ async function enrichGenresFromTmdb(
 ): Promise<{ genres: WrappedGenre[]; coveragePct: number } | null> {
   if (totalSeconds <= 0) return null
 
-  const [{ data: libShows, error: libShowsErr }, epRows, { data: movRows }] = await Promise.all([
-    supabase
-      .from('user_shows')
-      .select('show_id')
-      .eq('user_id', userId)
-      .eq('is_watchlist', true),
+  const libShowsPromise = fetchAllPages(
+    (from, to) =>
+      supabase
+        .from('user_shows')
+        .select('show_id')
+        .eq('user_id', userId)
+        .eq('is_watchlist', true)
+        .order('show_id', { ascending: true }) // stable paging
+        .range(from, to),
+    'wrapped library shows'
+  ).then(
+    (rows) => ({ rows, failed: false }),
+    // A failed library lookup degrades to "no library filter" (see below)
+    () => ({ rows: [] as Array<{ show_id: string }>, failed: true })
+  )
+
+  const [libShowsRes, epRows, movRows] = await Promise.all([
+    libShowsPromise,
     fetchAllWatchedEpisodesInYear(userId, startIso, endIso),
-    supabase
-      .from('user_movies')
-      .select('movie_id, movies!inner(id, tmdb_id, runtime, genres)')
-      .eq('user_id', userId)
-      .eq('watched', true)
-      .eq('is_watchlist', true)
-      .not('movies.tmdb_id', 'is', null)
-      .gte('watched_at', startIso)
-      .lt('watched_at', endIso),
+    fetchAllPages(
+      (from, to) =>
+        supabase
+          .from('user_movies')
+          .select('movie_id, movies!inner(id, tmdb_id, runtime, genres)')
+          .eq('user_id', userId)
+          .eq('watched', true)
+          .eq('is_watchlist', true)
+          .not('movies.tmdb_id', 'is', null)
+          .gte('watched_at', startIso)
+          .lt('watched_at', endIso)
+          .order('movie_id', { ascending: true }) // stable paging
+          .range(from, to),
+      'wrapped genres movies'
+    ).catch(() => [] as any[]),
   ])
 
-  const libraryShowIds = new Set((libShows ?? []).map((r: any) => String(r.show_id)))
+  const libShowsErr = libShowsRes.failed
+  const libShows = libShowsRes.rows
+
+  const libraryShowIds = new Set(libShows.map((r) => String(r.show_id)))
 
   type MediaEntry = {
     id: string
@@ -355,25 +383,45 @@ async function enrichPlatformsFromTmdb(
   startIso: string,
   endIso: string,
 ): Promise<WrappedPlatform[]> {
-  const [{ data: libShows, error: libShowsErr }, epRows, movRes] = await Promise.all([
-    supabase
-      .from('user_shows')
-      .select('show_id')
-      .eq('user_id', userId)
-      .eq('is_watchlist', true),
+  const libShowsPromise = fetchAllPages(
+    (from, to) =>
+      supabase
+        .from('user_shows')
+        .select('show_id')
+        .eq('user_id', userId)
+        .eq('is_watchlist', true)
+        .order('show_id', { ascending: true }) // stable paging
+        .range(from, to),
+    'wrapped library shows'
+  ).then(
+    (rows) => ({ rows, failed: false }),
+    () => ({ rows: [] as Array<{ show_id: string }>, failed: true })
+  )
+
+  const [libShowsRes, epRows, movieRows] = await Promise.all([
+    libShowsPromise,
     fetchAllWatchedEpisodesInYear(userId, startIso, endIso),
-    supabase
-      .from('user_movies')
-      .select('movie_id, watch_medium, ott_platform, movies!inner(id, tmdb_id, runtime)')
-      .eq('user_id', userId)
-      .eq('watched', true)
-      .eq('is_watchlist', true)
-      .not('movies.tmdb_id', 'is', null)
-      .gte('watched_at', startIso)
-      .lt('watched_at', endIso),
+    fetchAllPages(
+      (from, to) =>
+        supabase
+          .from('user_movies')
+          .select('movie_id, watch_medium, ott_platform, movies!inner(id, tmdb_id, runtime)')
+          .eq('user_id', userId)
+          .eq('watched', true)
+          .eq('is_watchlist', true)
+          .not('movies.tmdb_id', 'is', null)
+          .gte('watched_at', startIso)
+          .lt('watched_at', endIso)
+          .order('movie_id', { ascending: true }) // stable paging
+          .range(from, to),
+      'wrapped platform movies'
+    ).catch(() => [] as any[]),
   ])
 
-  const libraryShowIds = new Set((libShows ?? []).map((r: any) => String(r.show_id)))
+  const libShowsErr = libShowsRes.failed
+  const libShows = libShowsRes.rows
+
+  const libraryShowIds = new Set(libShows.map((r) => String(r.show_id)))
 
   type ShowBucket = { id: string; tmdbId: number | null; secs: number; platform: string | null }
   const showBuckets = new Map<string, ShowBucket>()
@@ -417,18 +465,16 @@ async function enrichPlatformsFromTmdb(
   )
 
   const ottMovies: Array<{ id: string; tmdbId: number | null; secs: number; platform: string | null }> = []
-  if (!movRes.error && movRes.data) {
-    for (const row of movRes.data as any[]) {
-      if (row.watch_medium !== 'ott' && !row.ott_platform) continue
-      const m = Array.isArray(row.movies) ? row.movies[0] : row.movies
-      if (!m?.id) continue
-      ottMovies.push({
-        id: String(m.id),
-        tmdbId: m.tmdb_id ?? null,
-        secs: Number(m.runtime ?? 7200),
-        platform: normalizePlatformName(row.ott_platform),
-      })
-    }
+  for (const row of movieRows as any[]) {
+    if (row.watch_medium !== 'ott' && !row.ott_platform) continue
+    const m = Array.isArray(row.movies) ? row.movies[0] : row.movies
+    if (!m?.id) continue
+    ottMovies.push({
+      id: String(m.id),
+      tmdbId: m.tmdb_id ?? null,
+      secs: Number(m.runtime ?? 7200),
+      platform: normalizePlatformName(row.ott_platform),
+    })
   }
 
   await Promise.allSettled(
@@ -476,17 +522,23 @@ async function resolveReliableBiggestDay(
   startIso: string,
   endIso: string,
 ): Promise<WrappedBiggestDay | null> {
-  const [epRows, { data: movRows }] = await Promise.all([
+  const [epRows, movRows] = await Promise.all([
     fetchAllWatchedEpisodesInYear(userId, startIso, endIso),
-    supabase
-      .from('user_movies')
-      .select('watched_at, movies!inner(runtime)')
-      .eq('user_id', userId)
-      .eq('watched', true)
-      .eq('is_watchlist', true)
-      .not('watched_at', 'is', null)
-      .gte('watched_at', startIso)
-      .lt('watched_at', endIso),
+    fetchAllPages(
+      (from, to) =>
+        supabase
+          .from('user_movies')
+          .select('watched_at, movies!inner(runtime)')
+          .eq('user_id', userId)
+          .eq('watched', true)
+          .eq('is_watchlist', true)
+          .not('watched_at', 'is', null)
+          .gte('watched_at', startIso)
+          .lt('watched_at', endIso)
+          .order('movie_id', { ascending: true }) // stable paging
+          .range(from, to),
+      'wrapped biggest day movies'
+    ).catch(() => [] as any[]),
   ])
 
   const dayMap = new Map<

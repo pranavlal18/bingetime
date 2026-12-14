@@ -11,6 +11,7 @@ import {
   pickFlatrateProviderName,
 } from '@/lib/tmdb'
 import type { Show } from '@/types'
+import { fetchAllPages } from '@/lib/paginate'
 
 
 const ESTIMATED_RUNTIME = 42 * 60 // fallback: 42 minutes in seconds
@@ -58,15 +59,20 @@ export function useRepairRuntime(onProgress?: (fixed: number, total: number) => 
 
   return useMutation({
     mutationFn: async (): Promise<RepairResult> => {
-      // 1. Find shows with null average_runtime
-      const { data: shows, error } = await supabase
-        .from('shows')
-        .select('id, tmdb_id, name')
-        .is('average_runtime', null)
-        .not('tmdb_id', 'is', null)
+      // 1. Find shows with null average_runtime (catalog-wide → paginated)
+      const shows = await fetchAllPages(
+        (from, to) =>
+          supabase
+            .from('shows')
+            .select('id, tmdb_id, name')
+            .is('average_runtime', null)
+            .not('tmdb_id', 'is', null)
+            .order('id', { ascending: true })
+            .range(from, to),
+        'repair runtime'
+      )
 
-      if (error) throw new Error(`Failed to fetch shows: ${error.message}`)
-      if (!shows || shows.length === 0) {
+      if (shows.length === 0) {
         return { fixed: 0, total: 0, skipped: 0 }
       }
 
@@ -150,15 +156,20 @@ export function useRepairShowGenres(onProgress?: (fixed: number, total: number) 
 
   return useMutation({
     mutationFn: async (): Promise<GenresRepairResult> => {
-      // 1. Find shows with null genres
-      const { data: shows, error } = await supabase
-        .from('shows')
-        .select('id, tmdb_id, name')
-        .is('genres', null)
-        .not('tmdb_id', 'is', null)
+      // 1. Find shows with null genres (catalog-wide → paginated)
+      const shows = await fetchAllPages(
+        (from, to) =>
+          supabase
+            .from('shows')
+            .select('id, tmdb_id, name')
+            .is('genres', null)
+            .not('tmdb_id', 'is', null)
+            .order('id', { ascending: true })
+            .range(from, to),
+        'repair genres'
+      )
 
-      if (error) throw new Error(`Failed to fetch shows: ${error.message}`)
-      if (!shows || shows.length === 0) {
+      if (shows.length === 0) {
         return { fixed: 0, total: 0, skipped: 0 }
       }
 
@@ -269,13 +280,22 @@ export const newStatsKeys = {
 // ══════════════════════════════════════════════════════════════════
 
 async function fetchTabCounts(userId: string): Promise<{ showsAdded: number; moviesAdded: number }> {
+  // Count-only: PostgREST's `count` is the true total and is NOT capped by
+  // db-max-rows, unlike fetching every row and reading .length (which froze
+  // at 1000). head:true transfers no rows at all.
   const [showsRes, moviesRes] = await Promise.all([
-    supabase.from('user_shows').select('show_id').eq('user_id', userId),
-    supabase.from('user_movies').select('movie_id').eq('user_id', userId),
+    supabase
+      .from('user_shows')
+      .select('*', { count: 'exact', head: true })
+      .eq('user_id', userId),
+    supabase
+      .from('user_movies')
+      .select('*', { count: 'exact', head: true })
+      .eq('user_id', userId),
   ])
   return {
-    showsAdded: showsRes.data?.length ?? 0,
-    moviesAdded: moviesRes.data?.length ?? 0,
+    showsAdded: showsRes.count ?? 0,
+    moviesAdded: moviesRes.count ?? 0,
   }
 }
 
@@ -370,16 +390,21 @@ async function fetchWeeklyWatch(
 
     return result
   } else {
-    // Movies
-    const { data, error } = await supabase
-      .from('user_movies')
-      .select('watched_at, movies!inner(runtime)')
-      .eq('user_id', userId)
-      .eq('watched', true)
-      .not('watched_at', 'is', null)
+    // Movies (paginated — db-max-rows would silently drop older watches)
+    const data = await fetchAllPages(
+      (from, to) =>
+        supabase
+          .from('user_movies')
+          .select('watched_at, movies!inner(runtime)')
+          .eq('user_id', userId)
+          .eq('watched', true)
+          .not('watched_at', 'is', null)
+          .order('movie_id', { ascending: true }) // stable paging
+          .range(from, to),
+      'stats weekly movies'
+    )
 
-    if (error) throw new Error(error.message)
-    if (!data || data.length === 0) return []
+    if (data.length === 0) return []
 
     const bucketMap = new Map<string, { count: number; totalSeconds: number }>()
 
@@ -435,16 +460,24 @@ export function useWeeklyWatch(kind: 'shows' | 'movies', metric: 'hours' | 'coun
 const SESSION_GAP_MS = 2 * 60 * 60 * 1000 // 2 hours
 
 async function fetchMarathons(userId: string, limit = 5): Promise<MarathonSession[]> {
-  const { data, error } = await supabase
-    .from('user_episodes')
-    .select('show_id, season_number, episode_number, watched_at')
-    .eq('user_id', userId)
-    .eq('watched', true)
-    .not('watched_at', 'is', null)
-    .order('watched_at', { ascending: true })
+  // Paginated — the sessionizer needs the whole chronological history, not
+  // the first 1000 rows. (watched_at, id) keeps paging stable when several
+  // episodes share a timestamp.
+  const data = await fetchAllPages(
+    (from, to) =>
+      supabase
+        .from('user_episodes')
+        .select('show_id, season_number, episode_number, watched_at')
+        .eq('user_id', userId)
+        .eq('watched', true)
+        .not('watched_at', 'is', null)
+        .order('watched_at', { ascending: true })
+        .order('id', { ascending: true }) // tiebreak → deterministic pages
+        .range(from, to),
+    'stats marathons'
+  )
 
-  if (error) throw new Error(error.message)
-  if (!data || data.length < 2) return []
+  if (data.length < 2) return []
 
   // Get show names/posters
   const showIds = [...new Set(data.map((r) => r.show_id))]
@@ -531,16 +564,22 @@ export function useMarathons(limit = 5) {
 const showDetailsCache = new Map<number, Awaited<ReturnType<typeof getShowDetails>>>()
 
 async function fetchUpcomingEpisodes(userId: string, weeks = 12): Promise<UpcomingEntry[]> {
-  // Get shows with tmdb_id that we follow
-  const { data: userShows, error } = await supabase
-    .from('user_shows')
-    .select('show_id, episodes_seen, shows!inner(id, tmdb_id, name, poster_path)')
-    .eq('user_id', userId)
-    .eq('is_watchlist', true)
-    .not('shows.tmdb_id', 'is', null)
+  // Get shows with tmdb_id that we follow (paginated — a 1000-row cap would
+  // silently exclude the tail of a large watchlist)
+  const userShows = await fetchAllPages(
+    (from, to) =>
+      supabase
+        .from('user_shows')
+        .select('show_id, episodes_seen, shows!inner(id, tmdb_id, name, poster_path)')
+        .eq('user_id', userId)
+        .eq('is_watchlist', true)
+        .not('shows.tmdb_id', 'is', null)
+        .order('show_id', { ascending: true }) // stable paging
+        .range(from, to),
+    'stats upcoming episodes'
+  )
 
-  if (error) throw new Error(error.message)
-  if (!userShows || userShows.length === 0) return []
+  if (userShows.length === 0) return []
 
   const now = new Date()
   const endDate = new Date(now.getTime() + weeks * 7 * 24 * 60 * 60 * 1000)
@@ -624,15 +663,16 @@ async function fetchCatchUpRate(userId: string, kind: 'shows' | 'movies'): Promi
   const sixtyDaysAgo = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString()
 
   if (kind === 'shows') {
-    const { data, error } = await supabase
+    // Count-only: `.length` of a row fetch would cap at db-max-rows (1000).
+    const { count: episodeCount, error } = await supabase
       .from('user_episodes')
-      .select('id')
+      .select('*', { count: 'exact', head: true })
       .eq('user_id', userId)
       .eq('watched', true)
       .gte('watched_at', sixtyDaysAgo)
 
     if (error) throw new Error(error.message)
-    const count = data?.length ?? 0
+    const count = episodeCount ?? 0
     const ratePerWeek = Math.round((count / 60) * 7 * 100) / 100 // normalize to weekly
 
     return {
@@ -642,15 +682,15 @@ async function fetchCatchUpRate(userId: string, kind: 'shows' | 'movies'): Promi
       projectedFinishDate: null,
     }
   } else {
-    const { data, error } = await supabase
+    const { count: movieCount, error } = await supabase
       .from('user_movies')
-      .select('movie_id')
+      .select('*', { count: 'exact', head: true })
       .eq('user_id', userId)
       .eq('watched', true)
       .gte('watched_at', sixtyDaysAgo)
 
     if (error) throw new Error(error.message)
-    const count = data?.length ?? 0
+    const count = movieCount ?? 0
     const ratePerWeek = Math.round((count / 60) * 7 * 100) / 100
 
     return {
@@ -679,15 +719,18 @@ export function useCatchUpRate(kind: 'shows' | 'movies') {
 async function fetchTimeToWatchHours(userId: string, kind: 'shows' | 'movies'): Promise<number> {
   if (kind === 'shows') {
     // For shows: sum(remaining_episodes * average_runtime) where is_watchlist = true
-    const { data, error } = await supabase
-      .from('user_shows')
-      .select('episodes_seen, shows!inner(total_episodes, average_runtime)')
-      .eq('user_id', userId)
-      .eq('is_watchlist', true)
-      .not('shows.total_episodes', 'is', null)
-
-    if (error) throw new Error(error.message)
-    if (!data) return 0
+    const data = await fetchAllPages(
+      (from, to) =>
+        supabase
+          .from('user_shows')
+          .select('episodes_seen, shows!inner(total_episodes, average_runtime)')
+          .eq('user_id', userId)
+          .eq('is_watchlist', true)
+          .not('shows.total_episodes', 'is', null)
+          .order('show_id', { ascending: true }) // stable paging
+          .range(from, to),
+      'stats time-to-watch shows'
+    )
 
     let totalSeconds = 0
     for (const row of data) {
@@ -702,15 +745,18 @@ async function fetchTimeToWatchHours(userId: string, kind: 'shows' | 'movies'): 
     return Math.round(totalSeconds / 3600)
   } else {
     // For movies: sum(runtime) where is_watchlist = true AND watched = false
-    const { data, error } = await supabase
-      .from('user_movies')
-      .select('watched, movies!inner(runtime)')
-      .eq('user_id', userId)
-      .eq('is_watchlist', true)
-      .eq('watched', false)
-
-    if (error) throw new Error(error.message)
-    if (!data) return 0
+    const data = await fetchAllPages(
+      (from, to) =>
+        supabase
+          .from('user_movies')
+          .select('watched, movies!inner(runtime)')
+          .eq('user_id', userId)
+          .eq('is_watchlist', true)
+          .eq('watched', false)
+          .order('movie_id', { ascending: true }) // stable paging
+          .range(from, to),
+      'stats time-to-watch movies'
+    )
 
     let totalSeconds = 0
     for (const row of data) {
@@ -834,15 +880,18 @@ export interface RemainingCounts {
 
 async function fetchRemainingCounts(userId: string, kind: 'shows' | 'movies'): Promise<RemainingCounts> {
   if (kind === 'shows') {
-    const { data, error } = await supabase
-      .from('user_shows')
-      .select('episodes_seen, shows!inner(total_episodes)')
-      .eq('user_id', userId)
-      .eq('is_watchlist', true)
-      .not('shows.total_episodes', 'is', null)
-
-    if (error) throw new Error(error.message)
-    if (!data) return { count: 0 }
+    const data = await fetchAllPages(
+      (from, to) =>
+        supabase
+          .from('user_shows')
+          .select('episodes_seen, shows!inner(total_episodes)')
+          .eq('user_id', userId)
+          .eq('is_watchlist', true)
+          .not('shows.total_episodes', 'is', null)
+          .order('show_id', { ascending: true }) // stable paging
+          .range(from, to),
+      'stats remaining shows'
+    )
 
     let total = 0
     for (const row of data) {
@@ -852,15 +901,16 @@ async function fetchRemainingCounts(userId: string, kind: 'shows' | 'movies'): P
     }
     return { count: total }
   } else {
-    const { data, error } = await supabase
+    // Count-only — `.length` of a row fetch caps at db-max-rows (1000).
+    const { count, error } = await supabase
       .from('user_movies')
-      .select('movie_id')
+      .select('*', { count: 'exact', head: true })
       .eq('user_id', userId)
       .eq('is_watchlist', true)
       .eq('watched', false)
 
     if (error) throw new Error(error.message)
-    return { count: data?.length ?? 0 }
+    return { count: count ?? 0 }
   }
 }
 
@@ -894,13 +944,17 @@ export interface WatchTimeBreakdown {
 }
 
 async function fetchWatchTimeBreakdown(userId: string): Promise<WatchTimeBreakdown> {
-  // Shows
-  const { data: showData, error: showErr } = await supabase
-    .from('user_shows')
-    .select('episodes_seen, shows!inner(average_runtime)')
-    .eq('user_id', userId)
-
-  if (showErr) throw new Error(showErr.message)
+  // Shows (paginated — db-max-rows would freeze the totals at 1000 shows)
+  const showData = await fetchAllPages(
+    (from, to) =>
+      supabase
+        .from('user_shows')
+        .select('episodes_seen, shows!inner(average_runtime)')
+        .eq('user_id', userId)
+        .order('show_id', { ascending: true }) // stable paging
+        .range(from, to),
+    'stats watch time shows'
+  )
 
   let showEpisodes = 0
   let showSeconds = 0
@@ -919,26 +973,36 @@ async function fetchWatchTimeBreakdown(userId: string): Promise<WatchTimeBreakdo
 
   // Movies (gracefully handle DB before 00020_movie_watch_medium is applied)
   let movieRows: Array<{ watched?: boolean; watch_medium?: string | null; movies: any }> | null = null
-  const primaryMovieRes = await supabase
-    .from('user_movies')
-    .select('watched, watch_medium, movies!inner(runtime)')
-    .eq('user_id', userId)
-    .eq('watched', true)
 
-  if (primaryMovieRes.error) {
-    if (primaryMovieRes.error.code === '42703' || primaryMovieRes.error.message.includes('watch_medium')) {
-      const fallbackRes = await supabase
-        .from('user_movies')
-        .select('watched, movies!inner(runtime)')
-        .eq('user_id', userId)
-        .eq('watched', true)
-      if (fallbackRes.error) throw new Error(fallbackRes.error.message)
-      movieRows = fallbackRes.data as any
+  try {
+    movieRows = await fetchAllPages(
+      (from, to) =>
+        supabase
+          .from('user_movies')
+          .select('watched, watch_medium, movies!inner(runtime)')
+          .eq('user_id', userId)
+          .eq('watched', true)
+          .order('movie_id', { ascending: true }) // stable paging
+          .range(from, to),
+      'stats watch time movies'
+    )
+  } catch (err: any) {
+    if (err?.code === '42703' || String(err?.message).includes('watch_medium')) {
+      // Pre-00020 database: column missing → retry without it
+      movieRows = await fetchAllPages(
+        (from, to) =>
+          supabase
+            .from('user_movies')
+            .select('watched, movies!inner(runtime)')
+            .eq('user_id', userId)
+            .eq('watched', true)
+            .order('movie_id', { ascending: true })
+            .range(from, to),
+        'stats watch time movies (legacy)'
+      )
     } else {
-      throw new Error(primaryMovieRes.error.message)
+      throw err
     }
-  } else {
-    movieRows = primaryMovieRes.data as any
   }
 
   let movieCount = 0
@@ -1004,28 +1068,37 @@ export interface OttPlatformSummary {
 }
 
 async function fetchOttPlatformStats(userId: string): Promise<OttPlatformSummary> {
-  // 1. Shows with episodes seen
+  // 1. Shows with episodes seen (paginated — db-max-rows caps a plain select)
   let showRows: Array<{ episodes_seen?: number; shows: any }> = []
-  const showPrimary = await supabase
-    .from('user_shows')
-    .select('episodes_seen, shows!inner(id, tmdb_id, average_runtime, primary_network)')
-    .eq('user_id', userId)
-    .gt('episodes_seen', 0)
-
-  if (showPrimary.error) {
-    if (showPrimary.error.code === '42703' || showPrimary.error.message.includes('primary_network')) {
-      const fb = await supabase
-        .from('user_shows')
-        .select('episodes_seen, shows!inner(id, tmdb_id, average_runtime)')
-        .eq('user_id', userId)
-        .gt('episodes_seen', 0)
-      if (fb.error) throw new Error(fb.error.message)
-      showRows = (fb.data as any[]) ?? []
+  try {
+    showRows = await fetchAllPages(
+      (from, to) =>
+        supabase
+          .from('user_shows')
+          .select('episodes_seen, shows!inner(id, tmdb_id, average_runtime, primary_network)')
+          .eq('user_id', userId)
+          .gt('episodes_seen', 0)
+          .order('show_id', { ascending: true }) // stable paging
+          .range(from, to),
+      'stats ott shows'
+    )
+  } catch (err: any) {
+    if (err?.code === '42703' || String(err?.message).includes('primary_network')) {
+      // Pre-00022 database: network column missing → retry without it
+      showRows = await fetchAllPages(
+        (from, to) =>
+          supabase
+            .from('user_shows')
+            .select('episodes_seen, shows!inner(id, tmdb_id, average_runtime)')
+            .eq('user_id', userId)
+            .gt('episodes_seen', 0)
+            .order('show_id', { ascending: true })
+            .range(from, to),
+        'stats ott shows (legacy)'
+      )
     } else {
-      throw new Error(showPrimary.error.message)
+      throw err
     }
-  } else {
-    showRows = (showPrimary.data as any[]) ?? []
   }
 
   // 2. OTT-watched movies (gracefully fallback if 00021 not applied yet)
@@ -1034,26 +1107,29 @@ async function fetchOttPlatformStats(userId: string): Promise<OttPlatformSummary
     ott_platform?: string | null
     movies: any
   }> = []
-  const movPrimary = await supabase
-    .from('user_movies')
-    .select('watch_medium, ott_platform, movies!inner(id, tmdb_id, runtime)')
-    .eq('user_id', userId)
-    .eq('watched', true)
-
-  if (movPrimary.error) {
+  try {
+    const rows = await fetchAllPages(
+      (from, to) =>
+        supabase
+          .from('user_movies')
+          .select('watch_medium, ott_platform, movies!inner(id, tmdb_id, runtime)')
+          .eq('user_id', userId)
+          .eq('watched', true)
+          .order('movie_id', { ascending: true }) // stable paging
+          .range(from, to),
+      'stats ott movies'
+    )
+    movieRows = rows.filter((r) => r.watch_medium === 'ott' || Boolean(r.ott_platform))
+  } catch (err: any) {
     if (
-      movPrimary.error.code === '42703' ||
-      movPrimary.error.message.includes('ott_platform') ||
-      movPrimary.error.message.includes('watch_medium')
+      err?.code === '42703' ||
+      String(err?.message).includes('ott_platform') ||
+      String(err?.message).includes('watch_medium')
     ) {
       movieRows = []
     } else {
-      throw new Error(movPrimary.error.message)
+      throw err
     }
-  } else {
-    movieRows = ((movPrimary.data as any[]) ?? []).filter(
-      (r) => r.watch_medium === 'ott' || Boolean(r.ott_platform)
-    )
   }
 
   // Prepare show items & backfill missing primary_network for top 15 via TMDb

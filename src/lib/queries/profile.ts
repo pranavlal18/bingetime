@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useAppStore } from '@/stores/appStore'
 import { profileKeys } from './keys'
+import { fetchAllPages } from '@/lib/paginate'
 import type { Show, UserShow, Movie, UserMovie } from '@/types'
 
 // ── Types ──
@@ -39,34 +40,42 @@ export interface WatchlistMovie extends Movie {
 // ── Fetch stats ──
 
 async function fetchStats(userId: string): Promise<ProfileStats> {
-  // Parallel — both lookups are independent; sequential awaited cost a round-trip each
-  const [showsResult, moviesResult] = await Promise.all([
-    supabase
-      .from('user_shows')
-      .select(
-        `
+  // Paginated — PostgREST caps a response at db-max-rows (1000), so these
+  // totals froze at 1000 for large libraries (see src/lib/paginate.ts).
+  // Both lookups are independent; parallel keeps it one round-trip per page.
+  const [userShows, userMovies] = await Promise.all([
+    fetchAllPages(
+      (from, to) =>
+        supabase
+          .from('user_shows')
+          .select(
+            `
         episodes_seen,
         is_favorited,
         is_watchlist,
         shows!inner(average_runtime)
       `
-      )
-      .eq('user_id', userId),
-    supabase
-      .from('user_movies')
-      .select('watched, is_watchlist, movies!inner(runtime)')
-      .eq('user_id', userId),
+          )
+          .eq('user_id', userId)
+          .order('show_id', { ascending: true }) // stable paging
+          .range(from, to),
+      'profile stats shows'
+    ),
+    fetchAllPages(
+      (from, to) =>
+        supabase
+          .from('user_movies')
+          .select('watched, is_watchlist, movies!inner(runtime)')
+          .eq('user_id', userId)
+          .order('movie_id', { ascending: true }) // stable paging
+          .range(from, to),
+      'profile stats movies'
+    ),
   ])
 
-  const { data: userShows, error: showsError } = showsResult
-  const { data: userMovies, error: moviesError } = moviesResult
-
-  if (showsError) throw new Error(showsError.message)
-  if (moviesError) throw new Error(moviesError.message)
-
-  const totalShows = userShows?.length ?? 0
-  const favoritedShows = userShows?.filter((s) => s.is_favorited).length ?? 0
-  const watchlistShows = userShows?.filter((s) => s.is_watchlist).length ?? 0
+  const totalShows = userShows.length
+  const favoritedShows = userShows.filter((s) => s.is_favorited).length
+  const watchlistShows = userShows.filter((s) => s.is_watchlist).length
 
   // Calculate total episodes and total watch time using actual average_runtime per show
   let totalEpisodes = 0
@@ -86,9 +95,9 @@ async function fetchStats(userId: string): Promise<ProfileStats> {
     }
   }
 
-  const totalMovies = userMovies?.length ?? 0
-  const watchedMovies = userMovies?.filter((m) => m.watched).length ?? 0
-  const watchlistMovies = userMovies?.filter((m) => m.is_watchlist).length ?? 0
+  const totalMovies = userMovies.length
+  const watchedMovies = userMovies.filter((m) => m.watched).length
+  const watchlistMovies = userMovies.filter((m) => m.is_watchlist).length
 
   // Calculate total movie watch time using actual runtime from movies table
   // Fall back to 2h estimate if runtime is null
@@ -133,15 +142,18 @@ export function useProfileStats() {
 // ── Fetch favorites ──
 
 async function fetchFavorites(userId: string): Promise<FavoriteShow[]> {
-  const { data, error } = await supabase
-    .from('user_shows')
-    .select('episodes_seen, favorited_at, shows(*)')
-    .eq('user_id', userId)
-    .eq('is_favorited', true)
-    .order('favorited_at', { ascending: false })
-
-  if (error) throw new Error(error.message)
-  if (!data) return []
+  const data = await fetchAllPages(
+    (from, to) =>
+      supabase
+        .from('user_shows')
+        .select('episodes_seen, favorited_at, shows(*)')
+        .eq('user_id', userId)
+        .eq('is_favorited', true)
+        .order('favorited_at', { ascending: false })
+        .order('show_id', { ascending: true }) // tiebreak → deterministic pages
+        .range(from, to),
+    'fetchFavorites'
+  )
 
   return data.map((row: any) => {
     const show = row.shows
@@ -176,14 +188,17 @@ export function useFavorites() {
 // ── Fetch watchlist ──
 
 async function fetchWatchlistShows(userId: string): Promise<WatchlistShow[]> {
-  const { data, error } = await supabase
-    .from('user_shows')
-    .select('episodes_seen, shows(*)')
-    .eq('user_id', userId)
-    .eq('is_watchlist', true)
-
-  if (error) throw new Error(error.message)
-  if (!data) return []
+  const data = await fetchAllPages(
+    (from, to) =>
+      supabase
+        .from('user_shows')
+        .select('episodes_seen, shows(*)')
+        .eq('user_id', userId)
+        .eq('is_watchlist', true)
+        .order('show_id', { ascending: true }) // stable paging
+        .range(from, to),
+    'fetchWatchlistShows'
+  )
 
   return data.map((row: any) => {
     const show = row.shows
@@ -204,14 +219,17 @@ async function fetchWatchlistShows(userId: string): Promise<WatchlistShow[]> {
 }
 
 async function fetchWatchlistMovies(userId: string): Promise<WatchlistMovie[]> {
-  const { data, error } = await supabase
-    .from('user_movies')
-    .select('watched, movies(*)')
-    .eq('user_id', userId)
-    .eq('is_watchlist', true)
-
-  if (error) throw new Error(error.message)
-  if (!data) return []
+  const data = await fetchAllPages(
+    (from, to) =>
+      supabase
+        .from('user_movies')
+        .select('watched, movies(*)')
+        .eq('user_id', userId)
+        .eq('is_watchlist', true)
+        .order('movie_id', { ascending: true }) // stable paging
+        .range(from, to),
+    'fetchWatchlistMovies'
+  )
 
   return data.map((row: any) => {
     const movie = row.movies
