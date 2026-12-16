@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState, useMemo, useRef } from 'react'
 import { Stack, ThemeProvider as NavigationThemeProvider, DarkTheme } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
@@ -16,6 +16,7 @@ import { useSegments, useRouter } from 'expo-router'
 import { useNotificationScheduler } from '@/hooks/useNotificationScheduler'
 import { useWrappedNotificationScheduler } from '@/hooks/useWrappedNotificationScheduler'
 import { useFriendRealtimeAlerts } from '@/hooks/useFriendRealtimeAlerts'
+import { handleNotificationResponse } from '@/utils/notificationResponses'
 import { useAutoAvatarSync } from '@/lib/avatar'
 import WrappedPrompt from '@/components/wrapped/WrappedPrompt'
 import { OfflineBanner } from '@/components/ui/OfflineBanner'
@@ -150,22 +151,36 @@ function InnerLayout() {
     }
   }, [pendingInvite, pendingMatchCode, user, loading, router])
 
-  // Navigate to show when user taps a notification (only if notifications supported)
-  useEffect(() => {
-    if (!supportsPushNotifications || !Notifications) return
+  const handledNotificationRef = useRef<Set<string>>(new Set())
 
-    const sub = Notifications.addNotificationResponseReceivedListener(
-      (response: any) => {
-        const { showId, showName, screen } = response.notification.request.content.data ?? {}
-        if (screen === 'wrapped') {
-          router.push('/profile/wrapped')
-        } else if (showId) {
-          router.push(`/show/${showId}`)
-        }
-      }
-    )
+  // Navigate or run inline actions when user interacts with a notification
+  useEffect(() => {
+    if (!supportsPushNotifications || !Notifications || loading || !user) return
+
+    const processResponse = (response: any) => {
+      if (!response) return
+      const reqId = response?.notification?.request?.identifier ?? ''
+      const date = response?.notification?.date ?? ''
+      const action = response?.actionIdentifier ?? ''
+      const dedupeKey = `${reqId}:${date}:${action}`
+      if (handledNotificationRef.current.has(dedupeKey)) return
+      handledNotificationRef.current.add(dedupeKey)
+
+      void handleNotificationResponse(response, {
+        userId: user.id,
+        userEmail: user.email,
+        qc: queryClient,
+        router,
+      })
+    }
+
+    Notifications.getLastNotificationResponseAsync?.()
+      .then(processResponse)
+      .catch(() => {})
+
+    const sub = Notifications.addNotificationResponseReceivedListener(processResponse)
     return () => sub.remove()
-  }, [router])
+  }, [router, loading, user])
 
   // OTA updates are handled entirely by expo-updates' built-in automatic
   // check (checkAutomatically: 'ON_LOAD' in app.config.ts): it downloads on

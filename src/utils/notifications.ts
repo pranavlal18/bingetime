@@ -4,6 +4,17 @@ import Constants, { ExecutionEnvironment } from 'expo-constants'
 // Check if we're in Expo Go — which doesn't support expo-notifications on Android
 const isExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient
 
+export const NOTIFICATION_CHANNELS = {
+  EPISODES: 'episode-reminders',
+  CHAT_DMS: 'chat-dms',
+  CHAT_CLUBS: 'chat-clubs',
+  SOCIAL_ALERTS: 'social-alerts',
+} as const
+
+export const CHAT_CATEGORY_ID = 'chat_message'
+export const CHAT_ACTION_REPLY = 'reply'
+export const CHAT_ACTION_MARK_READ = 'mark_read'
+
 // Lazy-load expo-notifications only when needed
 let Notifications: any = null
 async function getNotificationsModule() {
@@ -16,32 +27,95 @@ async function getNotificationsModule() {
   return Notifications
 }
 
-// Configure notification behavior + Android channel
-async function configureNotifications() {
-  const mod = await getNotificationsModule()
-  if (!mod) return
+let configurePromise: Promise<void> | null = null
 
-  mod.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowAlert: true,
-      shouldPlaySound: true,
-      shouldSetBadge: true,
-    }),
-  })
+// Configure notification behavior, Android channels, and interactive categories
+async function configureNotifications(): Promise<void> {
+  if (configurePromise) return configurePromise
 
-  // Create Android notification channel
-  if (Platform.OS === 'android') {
-    await mod.setNotificationChannelAsync('episode-reminders', {
-      name: 'Episode Reminders',
-      importance: 4, // AndroidImportance.HIGH
-      vibrationPattern: [0, 250, 250, 250],
-      lightColor: '#e94560',
+  configurePromise = (async () => {
+    const mod = await getNotificationsModule()
+    if (!mod) return
+
+    mod.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowAlert: true,
+        shouldShowBanner: true,
+        shouldShowList: true,
+        shouldPlaySound: true,
+        shouldSetBadge: true,
+        priority: mod.AndroidNotificationPriority?.HIGH ?? 'high',
+      }),
     })
-  }
+
+    // Create Android notification channels
+    if (Platform.OS === 'android') {
+      const highImportance = mod.AndroidImportance?.HIGH ?? 6
+
+      await Promise.all([
+        mod.setNotificationChannelAsync(NOTIFICATION_CHANNELS.EPISODES, {
+          name: 'Episode Reminders',
+          importance: highImportance,
+          vibrationPattern: [0, 250, 250, 250],
+          lightColor: '#e94560',
+        }),
+        mod.setNotificationChannelAsync(NOTIFICATION_CHANNELS.CHAT_DMS, {
+          name: 'Direct Messages',
+          importance: highImportance,
+          vibrationPattern: [0, 180, 120, 180],
+          lightColor: '#d0bcff',
+          showBadge: true,
+          sound: 'default',
+        }),
+        mod.setNotificationChannelAsync(NOTIFICATION_CHANNELS.CHAT_CLUBS, {
+          name: 'Show Clubs & Shared Lists',
+          importance: highImportance,
+          vibrationPattern: [0, 180, 120, 180],
+          lightColor: '#d0bcff',
+          showBadge: true,
+          sound: 'default',
+        }),
+        mod.setNotificationChannelAsync(NOTIFICATION_CHANNELS.SOCIAL_ALERTS, {
+          name: 'Friends & Recommendations',
+          importance: highImportance,
+          vibrationPattern: [0, 150, 100, 150],
+          lightColor: '#d0bcff',
+          showBadge: true,
+          sound: 'default',
+        }),
+      ])
+    }
+
+    // Register WhatsApp-style inline Reply + Mark as read actions
+    await mod
+      .setNotificationCategoryAsync(CHAT_CATEGORY_ID, [
+        {
+          identifier: CHAT_ACTION_REPLY,
+          buttonTitle: 'Reply',
+          textInput: {
+            submitButtonTitle: 'Send',
+            placeholder: 'Reply…',
+          },
+          options: {
+            opensAppToForeground: false,
+          },
+        },
+        {
+          identifier: CHAT_ACTION_MARK_READ,
+          buttonTitle: 'Mark as read',
+          options: {
+            opensAppToForeground: false,
+          },
+        },
+      ])
+      .catch(() => {})
+  })()
+
+  return configurePromise
 }
 
 // Initialize configuration
-configureNotifications()
+void configureNotifications()
 
 /**
  * Requests notification permissions from the system.
@@ -214,4 +288,114 @@ export async function cancelWrappedReminder(wrappedYear: number) {
   await mod
     .cancelScheduledNotificationAsync(`bingetime-wrapped-${wrappedYear}`)
     .catch(() => {})
+}
+
+// Tracks recent stacked lines per conversation while unread in the tray
+const pendingChatPreviews = new Map<string, string[]>()
+const MAX_STACKED_LINES = 5
+
+function conversationNotificationId(conversationKey: string): string {
+  return `bingetime_conv_${conversationKey.replace(/[^a-zA-Z0-9_-]/g, '_')}`
+}
+
+async function getReadyNotificationsModule() {
+  await configureNotifications()
+  const mod = await getNotificationsModule()
+  if (!mod) return null
+
+  const { status } = await mod.getPermissionsAsync()
+  if (status !== 'granted') return null
+  return mod
+}
+
+/**
+ * Presents (or updates in-place) a WhatsApp-style stacked chat notification
+ * with inline Reply + Mark as read actions.
+ */
+export async function presentChatNotification(input: {
+  conversationKey: string
+  title: string
+  line: string
+  channelId: typeof NOTIFICATION_CHANNELS.CHAT_DMS | typeof NOTIFICATION_CHANNELS.CHAT_CLUBS
+  data: Record<string, unknown>
+}) {
+  const mod = await getReadyNotificationsModule()
+  if (!mod) return
+
+  const prev = pendingChatPreviews.get(input.conversationKey) ?? []
+  const next = [...prev, input.line]
+  pendingChatPreviews.set(input.conversationKey, next)
+
+  const visibleLines = next.slice(-MAX_STACKED_LINES)
+  const count = next.length
+
+  await mod
+    .scheduleNotificationAsync({
+      identifier: conversationNotificationId(input.conversationKey),
+      content: {
+        title: input.title,
+        subtitle: count > 1 ? `${count} new messages` : undefined,
+        body: visibleLines.join('\n'),
+        sound: 'default',
+        priority: mod.AndroidNotificationPriority?.HIGH ?? 'high',
+        categoryIdentifier: CHAT_CATEGORY_ID,
+        threadIdentifier: input.conversationKey,
+        interruptionLevel: 'active',
+        data: input.data,
+      },
+      trigger: {
+        channelId: input.channelId,
+      },
+    })
+    .catch(() => {})
+}
+
+/**
+ * Presents an immediate OS notification for social events (friend requests,
+ * accepted requests, recommendations) when the app is backgrounded.
+ */
+export async function presentSocialNotification(input: {
+  identifier?: string
+  title: string
+  body: string
+  data: Record<string, unknown>
+}) {
+  const mod = await getReadyNotificationsModule()
+  if (!mod) return
+
+  await mod
+    .scheduleNotificationAsync({
+      identifier: input.identifier,
+      content: {
+        title: input.title,
+        body: input.body,
+        sound: 'default',
+        priority: mod.AndroidNotificationPriority?.HIGH ?? 'high',
+        interruptionLevel: 'active',
+        data: input.data,
+      },
+      trigger: {
+        channelId: NOTIFICATION_CHANNELS.SOCIAL_ALERTS,
+      },
+    })
+    .catch(() => {})
+}
+
+/**
+ * Clears stacked preview state and dismisses any presented OS notification
+ * for the given conversation key (e.g. `thread:<id>` or `list:<id>`).
+ */
+export async function clearConversationNotifications(conversationKey: string) {
+  pendingChatPreviews.delete(conversationKey)
+
+  const mod = await getNotificationsModule()
+  if (!mod) return
+
+  await mod
+    .dismissNotificationAsync(conversationNotificationId(conversationKey))
+    .catch(() => {})
+}
+
+export function clearAllChatPreviewState() {
+  pendingChatPreviews.clear()
 }
