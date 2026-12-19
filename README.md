@@ -1,10 +1,10 @@
 # BingeTime
 
-A personal TV show and movie tracker built with Expo, React Native, Supabase, and TMDb. Your own private TV Time — no accounts, no cloud sync required (unless you want it).
+A personal TV show and movie tracker built with Expo, React Native, Supabase, and TMDb — with spoiler-safe show clubs, Watch Night swipe rooms, yearly Wrapped, and offline-first caching.
 
 ⭐ Star this repo if you like it!
 
-![BingeTime Screenshot](./ss/btss.jpg)
+![BingeTime](./aso/out/github/banner.png)
 
 ## Tech Stack
 
@@ -20,22 +20,24 @@ A personal TV show and movie tracker built with Expo, React Native, Supabase, an
 
 ## Overview
 
-BingeTime is a **single-user, offline-first** tracker for TV shows and movies. It runs entirely on your device with a local Supabase database (PostgreSQL) and syncs metadata from TMDb.
+BingeTime is an **offline-first** TV show and movie tracker backed by Supabase (PostgreSQL, Auth, Storage, Realtime) and TMDb metadata.
 
 | Tab | Purpose |
 |-----|---------|
-| **Shows** | Track episodes, seasons, progress; mark watching/finished/up-to-date/stopped |
-| **Movies** | Track watched, watchlist, favorites, rewatch count |
-| **Discover** | Trending, popular, top-rated from TMDb; add to library with one tap |
-| **Profile** | Stats (watch time, streaks, genres, marathons), settings, theme picker |
+| **Shows** | Watch Next queue, Upcoming calendar, seasons/progress, rewatch & pause/stop tracking |
+| **Movies** | Watchlist, watched, favorites, rewatch count, watch medium & OTT platforms |
+| **Discover** | Trending, popular, top-rated & genre/network browse from TMDb; one-tap library add |
+| **Profile** | Watch stats & streaks, yearly Wrapped, friends, themes, icons, avatar & wallpaper customization |
 
 **Key features**
-- 6 built-in themes (Cinematic Dark, Midnight Blue, Forest, Amber Glow, Neon Cyber, Luminescent)
-- FlashList for 60 FPS lists, `expo-image` for fast caching
-- TanStack Query v5 with offline persistence (30 min gcTime)
-- Push notifications for new episode airings (Expo Notifications)
-- Zustand v5 persisted settings (`bingetime-settings`)
-- Dark-first design, glassmorphism cards, Reanimated 4.5 transitions
+- **Spoiler-safe show clubs & DMs** — unified chat threads with reactions, replies, stickers, typing indicators, and progress-locked spoiler masking
+- **Watch Night** — live room-code swipe-together deck over Supabase Presence & Broadcast
+- **Shared lists & friends** — friend taste comparison, Wrapped Blend, recommendations inbox, group watchlist overlap, and real-time alerts
+- **Yearly Wrapped** — shareable story cards covering watch time, streaks, genres, and year-over-year stats
+- **6 built-in themes** (`cinematicDark`, `midnightBlue`, `forest`, `amberGlow`, `neonCyber`, `luminescent`) + **6 alternate app icons** + custom avatar/wallpaper sync
+- **Offline-first caching** — TanStack React Query v5 persisted to MMKV (7d cache max age; AsyncStorage fallback on web)
+- **Push notifications** — upcoming episode airing & Wrapped reminders via Expo Notifications
+- **Smooth 60 FPS UI** — FlashList v2, `expo-image`, Reanimated 4.5, Gesture Handler, and dark-first styling
 
 ---
 
@@ -66,13 +68,13 @@ EXPO_PUBLIC_TMDB_API_KEY=your-tmdb-key
 All vars use `EXPO_PUBLIC_*` prefix (Expo convention for client-side env vars).
 
 ### Database Setup
-Run the consolidated schema in your Supabase SQL Editor (or via `supabase db push` if using local dev):
+Apply the SQL migrations in `supabase/migrations/` in filename sequence (through `00031_stopped_shows.sql`) using the Supabase SQL Editor or CLI:
 
 ```bash
-# The schema is at supabase/schema.sql
+supabase db push
 ```
 
-It merges all migrations into one idempotent script with RLS, indexes, triggers, and policies.
+See `supabase/migrations/` for tables covering shows, movies, episodes, stats/Wrapped, friends, shared lists, DMs, spoiler-safe show clubs, avatars storage, stickers, and stopped shows.
 
 ### Run
 ```bash
@@ -102,7 +104,7 @@ npm run typecheck # tsc --noEmit
 ### Project Structure
 ```
 app/                          # Expo Router screens
-├── _layout.tsx               # Root stack + providers
+├── _layout.tsx               # Root stack + providers + realtime alerts
 ├── (tabs)/                   # Tab navigator (shows, movies, discover, profile)
 │   ├── shows/index.tsx
 │   ├── movies/index.tsx
@@ -110,70 +112,38 @@ app/                          # Expo Router screens
 │   └── profile/index.tsx
 ├── show/[id].tsx             # Show detail + episodes
 ├── movie/[id].tsx            # Movie detail
-├── discover/trending.tsx
-├── all-shows.tsx
-├── all-movies.tsx
-├── favorite-shows.tsx
-├── favorite-movies.tsx
-├── add-content.tsx
+├── friends/                  # Friends, inbox, Wrapped blend
+├── chats/                    # DMs & spoiler-safe show clubs
+├── lists/                    # Shared lists & list chat threads
+├── watch-night/              # Live swipe-together room deck
 └── (auth)/                   # Login/register (Supabase Auth)
 
 src/
-├── components/               # UI components (ShowCard, MovieCard, stats, skeletons)
-├── contexts/                 # AuthContext, ThemeContext
-├── hooks/                    # useNotificationScheduler
+├── components/               # Cards + chat, friends, wrapped, stats, detail, ui, skeletons
+├── contexts/                 # Auth, Theme (6 palettes), Keyboard, Portal
+├── hooks/                    # Realtime alerts, typing, Watch Night, notification schedulers
 ├── lib/
-│   ├── queries/              # React Query hooks per domain
-│   ├── supabase.ts           # Supabase client
-│   └── tmdb.ts               # TMDb API wrapper
-├── stores/                   # Zustand store (appStore.ts)
+│   ├── queries/              # React Query hooks per domain + showsDerived/enrichment
+│   ├── supabase.ts           # Supabase client (MMKV auth + fetch timeout)
+│   └── tmdb.ts               # TMDb API wrapper + throttle
+├── stores/                   # Zustand stores (appStore.ts, searchStore.ts)
 ├── themes/                   # 6 theme palettes + registry
 ├── types/                    # TypeScript interfaces
-└── utils/                    # formatRuntime, formatDate, calcProgress, getYear
+└── utils/                    # formatRuntime, formatDate, haptics, notifications, appIcons
 
 supabase/
-├── schema.sql                # Consolidated database schema
-└── migrations/               #  migration file (schema.sql)
+└── migrations/               # SQL migrations (through 00031_stopped_shows.sql)
 ```
 
 ---
 
-## Database Schema
+## Screenshots
 
-The complete schema is in **[supabase/schema.sql](supabase/schema.sql)**. It consolidates all 12 migrations into a single idempotent script.
+Store & README screenshot sets (App Store `ios-6.9`/`ios-6.3`, Google Play `play-phone` + feature graphic, and GitHub banner) live in [`aso/`](./aso/).
 
-### Tables
-| Table | Purpose |
-|-------|---------|
-| `shows` | Reference data (TMDb/TVDb IDs, name, poster, status, genres, avg runtime) |
-| `movies` | Reference data (TMDb ID, title, release date, runtime, genres) |
-| `lists` | Custom lists (imported from TV Time, no UI yet) |
-| `tmdb_cache` | TVDB → TMDb resolution cache |
-| `user_shows` | Per-user show tracking (favorites, watchlist, progress, episodes seen) |
-| `user_movies` | Per-user movie tracking (watched, watchlist, favorites, rewatch count) |
-| `user_episodes` | Per-user episode watch events (season, episode, watched_at, rewatch) |
-
-### Key Design Notes
-- **Composite PKs**: `user_shows(show_id, user_id)`, `user_movies(movie_id, user_id)` for multi-user support
-- **Unique constraint**: `user_episodes(show_id, season_number, episode_number, user_id)`
-- **RLS enabled** on all tables; users only see/modify their own rows
-- **Reference tables** globally readable; authenticated users can insert/upsert
-- **`updated_at` triggers** on all user tables for optimistic updates
-- **`genres` as `text[]`** on both `shows` and `movies`
-
-### Schema Diagram
-```
-shows ◄──────────────► user_shows ◄──────────────► auth.users
-  │                         │
-  │                         ▼
-  │                   user_episodes
-  │                         │
-  │                         ▼
-  │                    (season, episode)
-  │
-  ▼
-movies ◄───────────────► user_movies ◄──────────────► auth.users
-```
+| App Store | Google Play |
+|---|---|
+| ![App Store preview](./aso/out/preview-app-store.png) | ![Google Play preview](./aso/out/preview-play.png) |
 
 ---
 
@@ -209,8 +179,7 @@ npm run typecheck  # tsc --noEmit
 - **React Query defaults** (in `app/_layout.tsx`): `staleTime: 5m`, `gcTime: 24h`, `retry: 2`, `networkMode: 'offlineFirst'`
   - Per-query overrides in `src/lib/queries/`: shows 2m, movies 5m, trending 10m, TMDb details 1h
 - **Zustand selectors** used directly in list items (not Context) for granular re-renders
-- **Single-user**:  Supabase Auth is wired but optional
-- **Image domains**: Configured in `app.json` for `image.tmdb.org`
+- **Image domains**: Configured in `app.config.ts` / `expo-image` for `image.tmdb.org`
 
 ---
 
